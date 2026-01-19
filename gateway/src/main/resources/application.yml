@@ -36,4 +36,4 @@ spring:
             - StripPrefix=0
 
 jwt:
-  secret: ${JWT_SECRET:THIS_IS_A_VERY_SECURE_256_BIT_SECRET_KEY_FOR_JWT}
+  secret: ${JWT_SECRET}

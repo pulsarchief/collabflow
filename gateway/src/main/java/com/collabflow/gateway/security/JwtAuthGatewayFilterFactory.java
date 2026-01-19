@@ -8,7 +8,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import com.collabflow.common.security.JwtSecretValidator;
+
 import io.jsonwebtoken.Jwts;
+import jakarta.annotation.PostConstruct;
 
 @Component
 public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<JwtAuthGatewayFilterFactory.Config> {
@@ -21,6 +24,11 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     }
 
     public static class Config {
+    }
+
+    @PostConstruct
+    void validateSecret() {
+        JwtSecretValidator.validate(secret);
     }
 
     @Override
