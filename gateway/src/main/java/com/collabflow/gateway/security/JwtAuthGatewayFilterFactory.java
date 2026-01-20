@@ -1,6 +1,8 @@
 // gateway/src/main/java/com/collabflow/gateway/security/JwtAuthFilter.java
 package com.collabflow.gateway.security;
 
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
@@ -57,7 +59,8 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
             try {
                 // Validate token (jjwt 0.12.5 API)
                 io.jsonwebtoken.Claims claims = Jwts.parser()
-                        .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes()))
+                        .verifyWith(
+                                io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
                         .build()
                         .parseSignedClaims(token)
                         .getPayload();
