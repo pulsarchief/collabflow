@@ -66,6 +66,10 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
                         .getPayload();
 
                 String userId = claims.getSubject();
+                if (userId == null || userId.isBlank()) {
+                    exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+                    return exchange.getResponse().setComplete();
+                }
 
                 org.springframework.http.server.reactive.ServerHttpRequest request = exchange.getRequest()
                         .mutate()
