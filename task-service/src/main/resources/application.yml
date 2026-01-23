@@ -26,6 +26,16 @@ spring:
   cache:
     type: redis
 
+management:
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    server:
+        port: 9092
+        address: 127.0.0.1
+
+
 logging:
   level:
     org.springframework.data.redis: INFO

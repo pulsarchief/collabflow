@@ -11,6 +11,16 @@ spring:
       host: localhost
       port: 6379
 
+management:
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    server:
+        port: 9093
+        address: 127.0.0.1
+
+
 logging:
   level:
     org.springframework.messaging: INFO
