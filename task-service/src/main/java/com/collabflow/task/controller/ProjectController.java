@@ -1,13 +1,21 @@
 package com.collabflow.task.controller;
 
+import java.util.UUID;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.task.model.Project;
+import com.collabflow.task.security.AuthContext;
 import com.collabflow.task.service.TaskService;
-import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 
-import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequiredArgsConstructor
@@ -18,17 +26,25 @@ public class ProjectController {
 
     @PostMapping
     public ResponseEntity<?> createProject(
-            @RequestBody ProjectCreateRequest req,
-            @RequestHeader("X-User-Id") String userIdHeader) {
+            @RequestBody ProjectCreateRequest req) {
 
-        UUID ownerId = UUID.fromString(userIdHeader);
+        UUID ownerId = AuthContext.currentUserId();
         Project p = taskService.createProject(req, ownerId);
         return ResponseEntity.ok(p);
     }
 
-    @GetMapping("/{id}")                                          
+    @GetMapping("/{id}")
     public ResponseEntity<?> getProject(@PathVariable("id") UUID id) {
-        return ResponseEntity.ok(taskService.getProject(id));
+        UUID ownerId = AuthContext.currentUserId();
+        return ResponseEntity.ok(taskService.getProject(id, ownerId));
+    }
+
+    @GetMapping("/{id}/owns")
+    public boolean owns(@PathVariable UUID id) {
+        UUID userId = AuthContext.currentUserId();
+
+        Project project = taskService.getProject(id);
+        return project.getOwnerId() .equals(userId);
+
     }
 }
-                    

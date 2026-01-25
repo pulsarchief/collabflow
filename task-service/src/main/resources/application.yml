@@ -1,6 +1,9 @@
 # task-service/src/main/resources/application.yml
 server:
-  port: 8082
+    address: 127.0.0.1
+    port: 8082
+jwt:
+  secret: ${JWT_SECRET}
 
 spring:
   config:
