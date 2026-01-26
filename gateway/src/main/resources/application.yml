@@ -28,6 +28,9 @@ spring:
                       - StripPrefix=0
                       - JwtAuth
 
+                # This is the only route without JwtAuth on purpose: browsers cannot
+                # set WebSocket handshake headers. Auth is enforced on the STOMP
+                # CONNECT/SUBSCRIBE frames by StompAuthInterceptor in notification-service.
                 - id: notification-service
                   uri: ws://localhost:8083
                   predicates:

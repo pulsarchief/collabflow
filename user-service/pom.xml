@@ -8,7 +8,7 @@
     <parent>
         <groupId>com.collabflow</groupId>
         <artifactId>collabflow</artifactId>
-        <version>1.0.0</version>
+        <version>1.1.0</version>
     </parent>
 
     <artifactId>user-service</artifactId>
@@ -74,7 +74,7 @@
         <dependency>
             <groupId>com.collabflow</groupId>
             <artifactId>common</artifactId>
-            <version>1.0.0</version>
+            <version>1.1.0</version>
         </dependency>
 
         <!-- Lombok -->
@@ -84,6 +84,14 @@
             <version>1.18.32</version>
             <optional>true</optional>
         </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+        </dependency>
+
 
     </dependencies>
 
