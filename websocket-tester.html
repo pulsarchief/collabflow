@@ -27,6 +27,11 @@
     <p>Status: <span id="status" class="status-disconnected">Disconnected</span></p>
     
     <div>
+        <label>JWT Token:</label>
+        <input type="text" id="token" placeholder="Paste the token returned by /auth/login">
+    </div>
+
+    <div>
         <label>Project ID:</label>
         <input type="text" id="projectId" placeholder="Enter Project UUID to subscribe">
     </div>
@@ -54,11 +59,18 @@
             return;
         }
 
+        const token = document.getElementById('token').value.trim();
+        if (!token) {
+            alert('Please enter your JWT token first!');
+            return;
+        }
+
         const wsUrl = 'ws://localhost:8080/ws';
         logMessage(`Connecting to ${wsUrl}...`);
 
         stompClient = new window.StompJs.Client({
             brokerURL: wsUrl,
+            connectHeaders: { Authorization: 'Bearer ' + token },
             reconnectDelay: 5000,
             heartbeatIncoming: 4000,
             heartbeatOutgoing: 4000,

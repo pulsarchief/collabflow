@@ -1,6 +1,8 @@
 // gateway/src/main/java/com/collabflow/gateway/security/JwtAuthFilter.java
 package com.collabflow.gateway.security;
 
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
@@ -8,7 +10,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import com.collabflow.common.security.JwtSecretValidator;
+
 import io.jsonwebtoken.Jwts;
+import jakarta.annotation.PostConstruct;
 
 @Component
 public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<JwtAuthGatewayFilterFactory.Config> {
@@ -21,6 +26,11 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     }
 
     public static class Config {
+    }
+
+    @PostConstruct
+    void validateSecret() {
+        JwtSecretValidator.validate(secret);
     }
 
     @Override
@@ -49,12 +59,17 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
             try {
                 // Validate token (jjwt 0.12.5 API)
                 io.jsonwebtoken.Claims claims = Jwts.parser()
-                        .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes()))
+                        .verifyWith(
+                                io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
                         .build()
                         .parseSignedClaims(token)
                         .getPayload();
 
                 String userId = claims.getSubject();
+                if (userId == null || userId.isBlank()) {
+                    exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+                    return exchange.getResponse().setComplete();
+                }
 
                 org.springframework.http.server.reactive.ServerHttpRequest request = exchange.getRequest()
                         .mutate()

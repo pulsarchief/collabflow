@@ -1,6 +1,9 @@
 # task-service/src/main/resources/application.yml
 server:
-  port: 8082
+    address: 127.0.0.1
+    port: 8082
+jwt:
+  secret: ${JWT_SECRET}
 
 spring:
   config:
@@ -10,8 +13,8 @@ spring:
 
   datasource:
     url: jdbc:postgresql://localhost:5434/tasks_db
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
 
   jpa:
     hibernate:
@@ -25,6 +28,16 @@ spring:
 
   cache:
     type: redis
+
+management:
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    server:
+        port: 9092
+        address: 127.0.0.1
+
 
 logging:
   level:

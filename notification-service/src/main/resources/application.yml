@@ -1,18 +1,39 @@
 # notification-service/src/main/resources/application.yml
 server:
-  port: 8083
+    address: 127.0.0.1
+    port: 8083
 
 spring:
-  application:
-    name: notification-service
+    config:
+        import: optional:file:.env[.properties],optional:file:../.env[.properties]
+    application:
+        name: notification-service
 
-  data:
-    redis:
-      host: localhost
-      port: 6379
+    data:
+        redis:
+            host: localhost
+            port: 6379
+
+jwt:
+    secret: ${JWT_SECRET}
+
+app:
+    ws:
+        allowed-origins: ${WS_ALLOWED_ORIGINS:http://localhost:8080}
+    task-service:
+        url: ${TASK_SERVICE_URL:http://localhost:8082}
+
+management:
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    server:
+        port: 9093
+        address: 127.0.0.1
 
 logging:
-  level:
-    org.springframework.messaging: INFO
-    org.springframework.web.socket: INFO
-    org.springframework.data.redis: INFO
+    level:
+        org.springframework.messaging: INFO
+        org.springframework.web.socket: INFO
+        org.springframework.data.redis: INFO

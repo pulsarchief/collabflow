@@ -11,6 +11,11 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    // Auth for proxied routes is enforced by JwtAuthGatewayFilterFactory (see
+    // application.yml).
+    // Every new route MUST include the JwtAuth filter unless intentionally public.
+    // Actuator is isolated on the management port and restricted to localhost.
+
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http) {
         http

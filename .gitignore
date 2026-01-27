@@ -33,3 +33,5 @@ build/
 .vscode/
 
 .env
+debug.log
+command.txt
