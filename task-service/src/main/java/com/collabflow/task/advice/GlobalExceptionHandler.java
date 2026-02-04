@@ -25,6 +25,7 @@ import com.collabflow.common.exception.ConflictException;
 import com.collabflow.common.exception.ResourceNotFoundException;
 import com.collabflow.common.exception.TooManyRequestsException;
 
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
 /** Converts exceptions into a consistent JSON error payload. No stack traces leak to clients. */
@@ -40,6 +41,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<Object> handleBadRequest(BadRequestException ex, WebRequest request) {
         return response(HttpStatus.BAD_REQUEST, ex.getMessage(), request, null, new HttpHeaders());
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<Object> handleConstraintViolation(ConstraintViolationException ex, WebRequest request) {
+        return response(HttpStatus.BAD_REQUEST, "Invalid request parameters", request, null, new HttpHeaders());
     }
 
     @ExceptionHandler(ConflictException.class)

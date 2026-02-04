@@ -6,6 +6,7 @@ import com.collabflow.common.dto.RegisterRequest;
 import com.collabflow.user.model.User;
 import com.collabflow.user.repo.UserRepository;
 import com.collabflow.user.security.JwtUtil;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -21,7 +22,7 @@ public class AuthController {
     private final JwtUtil jwtUtil;
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest req) {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest req) {
         if (repo.findByEmail(req.getEmail()).isPresent()) {
             return ResponseEntity.badRequest().body("Email already exists.");
         }
@@ -43,7 +44,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest req) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req) {
         User u = repo.findByEmail(req.getEmail()).orElse(null);
 
         if (u == null || !encoder.matches(req.getPassword(), u.getPasswordHash())) {

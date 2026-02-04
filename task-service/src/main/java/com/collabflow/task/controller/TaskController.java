@@ -4,6 +4,7 @@ package com.collabflow.task.controller;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -38,7 +39,7 @@ public class TaskController {
 
     @PostMapping("/tasks")
     public ResponseEntity<Task> createTask(
-            @RequestBody TaskCreateRequest req) {
+            @Valid @RequestBody TaskCreateRequest req) {
 
         UUID userId = AuthContext.currentUserId();
 
@@ -50,7 +51,7 @@ public class TaskController {
     public ResponseEntity<Task> updateTask(
             @PathVariable("taskId") UUID taskId,
             @RequestParam("projectId") UUID projectId,
-            @RequestBody TaskUpdateRequest req) {
+            @Valid @RequestBody TaskUpdateRequest req) {
 
         UUID userId = AuthContext.currentUserId();
 
