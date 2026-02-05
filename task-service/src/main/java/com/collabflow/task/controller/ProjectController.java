@@ -2,6 +2,7 @@ package com.collabflow.task.controller;
 
 import java.util.UUID;
 
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,7 +27,7 @@ public class ProjectController {
 
     @PostMapping
     public ResponseEntity<?> createProject(
-            @RequestBody ProjectCreateRequest req) {
+            @Valid @RequestBody ProjectCreateRequest req) {
 
         UUID ownerId = AuthContext.currentUserId();
         Project p = taskService.createProject(req, ownerId);

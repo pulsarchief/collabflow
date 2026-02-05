@@ -8,4 +8,7 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmail(String email);
+
+    // Case-insensitive lookup so accounts created before email normalization remain usable.
+    Optional<User> findByEmailIgnoreCase(String email);
 }

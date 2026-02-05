@@ -16,6 +16,7 @@ import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskUpdateRequest;
+import com.collabflow.common.util.UuidParser;
 import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
 import com.collabflow.task.repo.ProjectRepository;
@@ -81,7 +82,7 @@ public class TaskService {
         t.setUpdatedAt(Instant.now());
 
         if (req.getAssignedTo() != null && !req.getAssignedTo().isBlank()) {
-            t.setAssignedTo(UUID.fromString(req.getAssignedTo()));
+            t.setAssignedTo(UuidParser.parse(req.getAssignedTo(), "assignedTo"));
         }
 
         Task saved = taskRepository.save(t);
