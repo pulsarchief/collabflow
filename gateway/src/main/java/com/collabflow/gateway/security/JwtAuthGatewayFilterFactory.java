@@ -1,22 +1,30 @@
-// gateway/src/main/java/com/collabflow/gateway/security/JwtAuthFilter.java
 package com.collabflow.gateway.security;
 
 import java.nio.charset.StandardCharsets;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
 
 import com.collabflow.common.security.JwtSecretValidator;
 
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
+import reactor.core.publisher.Mono;
 
 @Component
 public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<JwtAuthGatewayFilterFactory.Config> {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthGatewayFilterFactory.class);
+    private static final String BEARER_PREFIX = "Bearer ";
 
     @Value("${jwt.secret}")
     private String secret;
@@ -36,52 +44,38 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     @Override
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> {
-
             String path = exchange.getRequest().getPath().value();
-
-            // Allow unauthenticated access to user registration/login
             if (path.startsWith("/auth/")) {
                 return chain.filter(exchange);
             }
 
-            // Check Authorization header
-            String authHeader = exchange.getRequest()
-                    .getHeaders()
-                    .getFirst(HttpHeaders.AUTHORIZATION);
-
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                return exchange.getResponse().setComplete();
+            String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+            if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
+                return unauthorized(exchange);
             }
 
-            String token = authHeader.substring(7);
-
+            String token = authHeader.substring(BEARER_PREFIX.length());
             try {
-                // Validate token (jjwt 0.12.5 API)
-                io.jsonwebtoken.Claims claims = Jwts.parser()
-                        .verifyWith(
-                                io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
+                Claims claims = Jwts.parser()
+                        .verifyWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
                         .build()
                         .parseSignedClaims(token)
                         .getPayload();
 
                 String userId = claims.getSubject();
                 if (userId == null || userId.isBlank()) {
-                    exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                    return exchange.getResponse().setComplete();
+                    return unauthorized(exchange);
                 }
-
-                org.springframework.http.server.reactive.ServerHttpRequest request = exchange.getRequest()
-                        .mutate()
-                        .header("X-User-Id", userId)
-                        .build();
-
-                return chain.filter(exchange.mutate().request(request).build());
-
+                return chain.filter(exchange);
             } catch (Exception e) {
-                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                return exchange.getResponse().setComplete();
+                log.warn("Rejected request with an invalid JWT on {}", path, e);
+                return unauthorized(exchange);
             }
         };
+    }
+
+    private Mono<Void> unauthorized(ServerWebExchange exchange) {
+        exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+        return exchange.getResponse().setComplete();
     }
 }

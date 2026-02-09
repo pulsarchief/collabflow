@@ -1,10 +1,8 @@
-// notification-service/src/main/java/com/collabflow/notification/config/StompAuthInterceptor.java
 package com.collabflow.notification.config;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -20,7 +18,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import com.collabflow.common.messaging.TaskEvents;
 import com.collabflow.common.security.JwtSecretValidator;
+import com.collabflow.common.util.UuidParser;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -29,20 +29,14 @@ import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * Authenticates STOMP CONNECT frames with the same JWT user-service issues, and
- * authorizes every SUBSCRIBE against the caller's project ownership. Without this,
- * any anonymous client could subscribe to /topic/project.{anyId} and receive
- * another user's task events.
- */
 @Component
 @Slf4j
 public class StompAuthInterceptor implements ChannelInterceptor {
 
     private static final String AUTH_HEADER = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
     private static final String SESSION_USER_ID = "userId";
     private static final String SESSION_TOKEN = "token";
-    private static final String TOPIC_PREFIX = "/topic/project.";
 
     @Value("${jwt.secret}")
     private String secret;
@@ -80,11 +74,11 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         List<String> authHeaders = accessor.getNativeHeader(AUTH_HEADER);
         String authHeader = (authHeaders == null || authHeaders.isEmpty()) ? null : authHeaders.get(0);
 
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
             throw new MessageDeliveryException("Missing or invalid Authorization header");
         }
 
-        String token = authHeader.substring(7);
+        String token = authHeader.substring(BEARER_PREFIX.length());
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(signingKey)
@@ -93,7 +87,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
                     .getPayload();
 
             String subject = claims.getSubject();
-            if (!isUuid(subject)) {
+            if (!UuidParser.isValid(subject)) {
                 throw new MessageDeliveryException("Invalid token subject");
             }
 
@@ -111,12 +105,12 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
     private void authorizeSubscription(StompHeaderAccessor accessor) {
         String destination = accessor.getDestination();
-        if (destination == null || !destination.startsWith(TOPIC_PREFIX)) {
+        if (destination == null || !destination.startsWith(TaskEvents.PROJECT_TOPIC_PREFIX)) {
             throw new MessageDeliveryException("Subscription destination not allowed");
         }
 
-        String projectId = destination.substring(TOPIC_PREFIX.length());
-        if (!isUuid(projectId)) {
+        String projectId = destination.substring(TaskEvents.PROJECT_TOPIC_PREFIX.length());
+        if (!UuidParser.isValid(projectId)) {
             throw new MessageDeliveryException("Invalid project id in subscription");
         }
 
@@ -131,7 +125,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         try {
             owns = restClient.get()
                     .uri("/projects/{id}/owns", projectId)
-                    .header(AUTH_HEADER, "Bearer " + sessionAttributes.get(SESSION_TOKEN))
+                    .header(AUTH_HEADER, BEARER_PREFIX + sessionAttributes.get(SESSION_TOKEN))
                     .retrieve()
                     .body(Boolean.class);
         } catch (RestClientException e) {
@@ -141,18 +135,6 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
         if (!Boolean.TRUE.equals(owns)) {
             throw new MessageDeliveryException("Not authorized for project " + projectId);
-        }
-    }
-
-    private static boolean isUuid(String value) {
-        if (value == null || value.isBlank()) {
-            return false;
-        }
-        try {
-            UUID.fromString(value);
-            return true;
-        } catch (IllegalArgumentException e) {
-            return false;
         }
     }
 }

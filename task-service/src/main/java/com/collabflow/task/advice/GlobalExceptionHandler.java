@@ -8,6 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -28,7 +29,6 @@ import com.collabflow.common.exception.TooManyRequestsException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
-/** Converts exceptions into a consistent JSON error payload. No stack traces leak to clients. */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -89,7 +89,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             message = "Invalid value for parameter '" + mismatch.getName() + "'";
         } else if (ex instanceof MissingServletRequestParameterException missing) {
             message = "Missing parameter '" + missing.getParameterName() + "'";
-        } else if (ex instanceof org.springframework.http.converter.HttpMessageNotReadableException) {
+        } else if (ex instanceof HttpMessageNotReadableException) {
             message = "Malformed request body";
         }
 

@@ -4,7 +4,6 @@ import java.util.UUID;
 
 import com.collabflow.common.exception.BadRequestException;
 
-/** Parses client-supplied UUIDs into a clean 400 instead of an uncaught 500. */
 public final class UuidParser {
 
     private UuidParser() {
@@ -18,6 +17,18 @@ public final class UuidParser {
             return UUID.fromString(value);
         } catch (IllegalArgumentException e) {
             throw new BadRequestException(fieldName + " must be a valid UUID");
+        }
+    }
+
+    public static boolean isValid(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        try {
+            UUID.fromString(value);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 }

@@ -6,13 +6,11 @@ spring:
     import: optional:file:.env[.properties],optional:file:../.env[.properties]
   application:
     name: user-service
-
   datasource:
     url: jdbc:postgresql://localhost:5433/users_db?options=-c%20TimeZone=Asia/Kolkata
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
-
   jpa:
     hibernate:
       ddl-auto: update
@@ -22,14 +20,13 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
 management:
-    endpoints:
-        web:
-            exposure:
-                include: health,info
-    server:
-        port: 9091
-        address: 127.0.0.1
-
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  server:
+    port: 9091
+    address: 127.0.0.1
 
 jwt:
   secret: ${JWT_SECRET}

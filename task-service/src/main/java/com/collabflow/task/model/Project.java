@@ -1,14 +1,17 @@
-// task-service/src/main/java/com/collabflow/task/model/Project.java
 package com.collabflow.task.model;
 
-import jakarta.persistence.*;
-import lombok.Getter;
-import lombok.Setter;
-
+import java.io.Serializable;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import java.io.Serializable;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "projects")
@@ -26,7 +29,6 @@ public class Project implements Serializable {
 
     private String description;
 
-    // user id from user-service
     @Column(nullable = false)
     private UUID ownerId;
 }

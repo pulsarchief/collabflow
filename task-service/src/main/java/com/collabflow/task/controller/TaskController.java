@@ -1,10 +1,8 @@
-// task-service/src/main/java/com/collabflow/task/controller/TaskController.java
 package com.collabflow.task.controller;
 
 import java.util.List;
 import java.util.UUID;
 
-import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -20,6 +18,7 @@ import com.collabflow.task.model.Task;
 import com.collabflow.task.security.AuthContext;
 import com.collabflow.task.service.TaskService;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -31,20 +30,14 @@ public class TaskController {
     @GetMapping("/projects/{projectId}/tasks")
     public ResponseEntity<List<Task>> getTasksForProject(@PathVariable("projectId") UUID projectId) {
         UUID userId = AuthContext.currentUserId();
-
-
         taskService.getProject(projectId, userId);
         return ResponseEntity.ok(taskService.getTasksForProject(projectId));
     }
 
     @PostMapping("/tasks")
-    public ResponseEntity<Task> createTask(
-            @Valid @RequestBody TaskCreateRequest req) {
-
+    public ResponseEntity<Task> createTask(@Valid @RequestBody TaskCreateRequest req) {
         UUID userId = AuthContext.currentUserId();
-
-        Task t = taskService.createTask(req, userId);
-        return ResponseEntity.ok(t);
+        return ResponseEntity.ok(taskService.createTask(req, userId));
     }
 
     @PatchMapping("/tasks/{taskId}")
@@ -52,10 +45,7 @@ public class TaskController {
             @PathVariable("taskId") UUID taskId,
             @RequestParam("projectId") UUID projectId,
             @Valid @RequestBody TaskUpdateRequest req) {
-
         UUID userId = AuthContext.currentUserId();
-
-        Task t = taskService.updateTask(taskId, projectId, req, userId);
-        return ResponseEntity.ok(t);
+        return ResponseEntity.ok(taskService.updateTask(taskId, projectId, req, userId));
     }
 }

@@ -7,7 +7,6 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Unified error payload returned by every service. */
 @Data
 @Builder
 @NoArgsConstructor

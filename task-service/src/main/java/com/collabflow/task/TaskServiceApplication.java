@@ -1,4 +1,3 @@
-// task-service/src/main/java/com/collabflow/task/TaskServiceApplication.java
 package com.collabflow.task;
 
 import org.springframework.boot.SpringApplication;

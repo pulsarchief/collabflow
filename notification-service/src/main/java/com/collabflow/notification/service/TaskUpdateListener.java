@@ -1,14 +1,18 @@
-// notification-service/src/main/java/com/collabflow/notification/service/TaskUpdateListener.java
 package com.collabflow.notification.service;
 
-import com.collabflow.common.dto.TaskEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
+
+import com.collabflow.common.dto.TaskEvent;
+import com.collabflow.common.messaging.TaskEvents;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
@@ -16,21 +20,15 @@ import org.springframework.stereotype.Component;
 public class TaskUpdateListener implements MessageListener {
 
     private final SimpMessagingTemplate messagingTemplate;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     @Override
     public void onMessage(Message message, byte[] pattern) {
         try {
-            String json = new String(message.getBody());
-            TaskEvent event = objectMapper.readValue(json, TaskEvent.class);
-
-            // Destination topic based on projectId
-            String destination = "/topic/project." + event.getProjectId();
-
-            // Broadcast to all subscribed WebSocket clients
-            messagingTemplate.convertAndSend(destination, event);
+            TaskEvent event = objectMapper.readValue(
+                    new String(message.getBody(), StandardCharsets.UTF_8), TaskEvent.class);
+            messagingTemplate.convertAndSend(TaskEvents.PROJECT_TOPIC_PREFIX + event.getProjectId(), event);
         } catch (Exception e) {
-            e.printStackTrace();
             log.error("Error processing task update message from Redis", e);
         }
     }

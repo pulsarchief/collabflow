@@ -1,4 +1,3 @@
-// notification-service/src/main/java/com/collabflow/notification/config/RedisListenerConfig.java
 package com.collabflow.notification.config;
 
 import org.springframework.context.annotation.Bean;
@@ -7,6 +6,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
+import com.collabflow.common.messaging.TaskEvents;
 import com.collabflow.notification.service.TaskUpdateListener;
 
 import lombok.RequiredArgsConstructor;
@@ -20,9 +20,7 @@ public class RedisListenerConfig {
 
     @Bean
     public ChannelTopic taskUpdatesTopic() {
-        // Must match the channel name used in task-service
-        // (convertAndSend("task-updates", ...))
-        return new ChannelTopic("task-updates");
+        return new ChannelTopic(TaskEvents.CHANNEL);
     }
 
     @Bean

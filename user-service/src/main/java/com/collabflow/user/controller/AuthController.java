@@ -36,7 +36,7 @@ public class AuthController {
     private static final int REGISTER_MAX_FAILURES = 3;
     private static final Duration REGISTER_WINDOW = Duration.ofHours(1);
 
-    private final UserRepository repo;
+    private final UserRepository userRepository;
     private final PasswordEncoder encoder;
     private final JwtUtil jwtUtil;
     private final RateLimiter rateLimiter;
@@ -48,7 +48,7 @@ public class AuthController {
         String key = rateLimitKey(request, email);
         rateLimiter.ensureAllowed(key, REGISTER_MAX_FAILURES, REGISTER_WINDOW);
 
-        if (repo.findByEmailIgnoreCase(email).isPresent()) {
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             rateLimiter.recordFailure(key);
             // Generic message: don't confirm whether the address is registered.
             throw new ConflictException("Registration could not be completed.");
@@ -60,10 +60,9 @@ public class AuthController {
         user.setPasswordHash(encoder.encode(req.getPassword()));
 
         try {
-            repo.save(user);
+            userRepository.save(user);
         } catch (DataIntegrityViolationException e) {
-            // Two concurrent registrations can both pass the check above; the unique
-            // constraint is the real guard. Map the race to a clean 409, not a 500.
+            // The unique constraint is the real guard against concurrent registrations.
             rateLimiter.recordFailure(key);
             throw new ConflictException("Registration could not be completed.");
         }
@@ -78,7 +77,7 @@ public class AuthController {
         String key = rateLimitKey(request, email);
         rateLimiter.ensureAllowed(key, LOGIN_MAX_FAILURES, LOGIN_WINDOW);
 
-        User user = repo.findByEmailIgnoreCase(email).orElse(null);
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
         if (user == null || !encoder.matches(req.getPassword(), user.getPasswordHash())) {
             rateLimiter.recordFailure(key);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");

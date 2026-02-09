@@ -1,5 +1,6 @@
-// task-service/src/main/java/com/collabflow/task/config/CacheConfig.java
 package com.collabflow.task.config;
+
+import java.time.Duration;
 
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
@@ -8,16 +9,16 @@ import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 
-import java.time.Duration;
-
 @Configuration
 @EnableCaching
 public class CacheConfig {
 
+    private static final Duration CACHE_TTL = Duration.ofSeconds(30);
+
     @Bean
     public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory) {
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
-                .entryTtl(Duration.ofSeconds(30)); // 30-second TTL for cached project tasks
+                .entryTtl(CACHE_TTL);
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)

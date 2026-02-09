@@ -3,7 +3,6 @@ package com.collabflow.task.security;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
-import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -14,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.collabflow.common.security.JwtSecretValidator;
+import com.collabflow.common.util.UuidParser;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -27,6 +27,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private static final String BEARER_PREFIX = "Bearer ";
 
     @Value("${jwt.secret}")
     private String secret;
@@ -42,33 +44,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-
         String authHeader = request.getHeader("Authorization");
 
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-
-            String jwtToken = authHeader.substring(7);
-
+        if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
+            String token = authHeader.substring(BEARER_PREFIX.length());
             try {
-                Claims claims = Jwts
-                        .parser()
+                Claims claims = Jwts.parser()
                         .verifyWith(signingKey)
                         .build()
-                        .parseSignedClaims(jwtToken)
+                        .parseSignedClaims(token)
                         .getPayload();
 
                 String subject = claims.getSubject();
-                if (!isUuid(subject)) {
+                if (!UuidParser.isValid(subject)) {
                     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid token subject");
                     return;
                 }
 
-                UsernamePasswordAuthenticationToken authenticationToken =
+                UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(subject, null, Collections.emptyList());
-
-                SecurityContextHolder.getContext().setAuthentication(authenticationToken);
+                SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException e) {
-                // Malformed, expired or wrongly-signed tokens must be 401, never a 500.
+                // Invalid tokens must be 401, never a 500.
                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid or expired token");
                 return;
             }
@@ -76,17 +73,4 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         filterChain.doFilter(request, response);
     }
-
-    private static boolean isUuid(String value) {
-        if (value == null || value.isBlank()) {
-            return false;
-        }
-        try {
-            UUID.fromString(value);
-            return true;
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-    }
-
 }

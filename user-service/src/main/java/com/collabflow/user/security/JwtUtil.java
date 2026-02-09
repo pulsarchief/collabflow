@@ -1,6 +1,8 @@
 package com.collabflow.user.security;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 
@@ -18,6 +20,8 @@ import jakarta.annotation.PostConstruct;
 @Component
 public class JwtUtil {
 
+    private static final Duration TOKEN_TTL = Duration.ofHours(24);
+
     @Value("${jwt.secret}")
     private String secret;
 
@@ -26,14 +30,12 @@ public class JwtUtil {
     }
 
     public String generateToken(String userId, String email) {
-        long now = System.currentTimeMillis();
-        long expiryMs = 1000L * 60 * 60 * 24; // 24 hours
-
+        Instant issuedAt = Instant.now();
         return Jwts.builder()
                 .subject(userId)
                 .claims(Map.of("email", email))
-                .issuedAt(new Date(now))
-                .expiration(new Date(now + expiryMs))
+                .issuedAt(Date.from(issuedAt))
+                .expiration(Date.from(issuedAt.plus(TOKEN_TTL)))
                 .signWith(getKey())
                 .compact();
     }

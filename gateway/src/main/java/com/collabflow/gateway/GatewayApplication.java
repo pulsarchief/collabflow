@@ -1,4 +1,3 @@
-// gateway/src/main/java/com/collabflow/gateway/GatewayApplication.java
 package com.collabflow.gateway;
 
 import org.springframework.boot.SpringApplication;
