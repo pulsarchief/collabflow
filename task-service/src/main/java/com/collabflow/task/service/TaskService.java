@@ -15,6 +15,8 @@ import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskUpdateRequest;
+import com.collabflow.common.exception.BadRequestException;
+import com.collabflow.common.exception.ResourceNotFoundException;
 import com.collabflow.common.messaging.TaskEvents;
 import com.collabflow.common.util.UuidParser;
 import com.collabflow.task.model.Project;
@@ -51,13 +53,13 @@ public class TaskService {
 
     public Project getProject(UUID id) {
         return projectRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
     }
 
     public Project getProject(UUID projectId, UUID userId) {
         Project project = getProject(projectId);
         if (!project.getOwnerId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new ResourceNotFoundException("Project not found");
         }
         return project;
     }
@@ -68,7 +70,7 @@ public class TaskService {
         return taskRepository.findByProject(project);
     }
 
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#req.projectId")
+    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
     public Task createTask(TaskCreateRequest req, UUID updatedByUserId) {
         Project project = getProject(req.getProjectId(), updatedByUserId);
 
@@ -94,16 +96,17 @@ public class TaskService {
         return saved;
     }
 
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#projectId")
+    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
     public Task updateTask(UUID taskId, UUID projectId, TaskUpdateRequest req, UUID updatedByUserId) {
         Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found"));
-        Project project = getProject(projectId);
+                .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
 
-        if (task.getProject() == null || !task.getProject().getId().equals(project.getId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Task does not belong to project");
+        UUID taskProjectId = task.getProject().getId();
+        if (!taskProjectId.equals(projectId)) {
+            throw new BadRequestException("projectId does not match the task's project");
         }
 
+        Project project = getProject(taskProjectId);
         boolean isOwner = project.getOwnerId().equals(updatedByUserId);
         boolean isAssignee = task.getAssignedTo() != null && task.getAssignedTo().equals(updatedByUserId);
         if (!isOwner && !isAssignee) {
