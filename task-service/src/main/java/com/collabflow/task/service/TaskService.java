@@ -9,6 +9,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.collabflow.common.dto.ProjectCreateRequest;
@@ -31,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 @Slf4j
+@Transactional(readOnly = true)
 public class TaskService {
 
     private static final String CACHE_TASKS = "projectTasks";
@@ -43,6 +45,7 @@ public class TaskService {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
 
+    @Transactional
     public Project createProject(ProjectCreateRequest req, UUID ownerId) {
         Project project = new Project();
         project.setName(req.getName());
@@ -70,6 +73,7 @@ public class TaskService {
         return taskRepository.findByProject(project);
     }
 
+    @Transactional
     @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
     public Task createTask(TaskCreateRequest req, UUID updatedByUserId) {
         Project project = getProject(req.getProjectId(), updatedByUserId);
@@ -96,6 +100,7 @@ public class TaskService {
         return saved;
     }
 
+    @Transactional
     @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
     public Task updateTask(UUID taskId, UUID projectId, TaskUpdateRequest req, UUID updatedByUserId) {
         Task task = taskRepository.findById(taskId)
