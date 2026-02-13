@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,20 +18,16 @@ import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskUpdateRequest;
 import com.collabflow.common.exception.BadRequestException;
 import com.collabflow.common.exception.ResourceNotFoundException;
-import com.collabflow.common.messaging.TaskEvents;
 import com.collabflow.common.util.UuidParser;
 import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
 import com.collabflow.task.repo.ProjectRepository;
 import com.collabflow.task.repo.TaskRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 @Transactional(readOnly = true)
 public class TaskService {
 
@@ -42,8 +38,7 @@ public class TaskService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
-    private final StringRedisTemplate redisTemplate;
-    private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public Project createProject(ProjectCreateRequest req, UUID ownerId) {
@@ -90,7 +85,7 @@ public class TaskService {
         }
 
         Task saved = taskRepository.save(task);
-        publishEvent(TaskEvent.builder()
+        eventPublisher.publishEvent(TaskEvent.builder()
                 .type(EVENT_CREATED)
                 .taskId(saved.getId().toString())
                 .projectId(project.getId().toString())
@@ -130,7 +125,7 @@ public class TaskService {
         task.setUpdatedAt(Instant.now());
 
         Task saved = taskRepository.save(task);
-        publishEvent(TaskEvent.builder()
+        eventPublisher.publishEvent(TaskEvent.builder()
                 .type(EVENT_UPDATED)
                 .taskId(saved.getId().toString())
                 .projectId(saved.getProject().getId().toString())
@@ -138,13 +133,5 @@ public class TaskService {
                 .updatedBy(updatedByUserId.toString())
                 .build());
         return saved;
-    }
-
-    private void publishEvent(TaskEvent event) {
-        try {
-            redisTemplate.convertAndSend(TaskEvents.CHANNEL, objectMapper.writeValueAsString(event));
-        } catch (Exception e) {
-            log.error("Failed to publish task event to Redis", e);
-        }
     }
 }
