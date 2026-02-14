@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.collabflow.common.dto.TaskCreateRequest;
+import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
-import com.collabflow.task.model.Task;
 import com.collabflow.task.security.AuthContext;
 import com.collabflow.task.service.TaskService;
 
@@ -28,20 +28,20 @@ public class TaskController {
     private final TaskService taskService;
 
     @GetMapping("/projects/{projectId}/tasks")
-    public ResponseEntity<List<Task>> getTasksForProject(@PathVariable("projectId") UUID projectId) {
+    public ResponseEntity<List<TaskResponse>> getTasksForProject(@PathVariable("projectId") UUID projectId) {
         UUID userId = AuthContext.currentUserId();
         taskService.getProject(projectId, userId);
         return ResponseEntity.ok(taskService.getTasksForProject(projectId));
     }
 
     @PostMapping("/tasks")
-    public ResponseEntity<Task> createTask(@Valid @RequestBody TaskCreateRequest req) {
+    public ResponseEntity<TaskResponse> createTask(@Valid @RequestBody TaskCreateRequest req) {
         UUID userId = AuthContext.currentUserId();
         return ResponseEntity.ok(taskService.createTask(req, userId));
     }
 
     @PatchMapping("/tasks/{taskId}")
-    public ResponseEntity<Task> updateTask(
+    public ResponseEntity<TaskResponse> updateTask(
             @PathVariable("taskId") UUID taskId,
             @RequestParam("projectId") UUID projectId,
             @Valid @RequestBody TaskUpdateRequest req) {

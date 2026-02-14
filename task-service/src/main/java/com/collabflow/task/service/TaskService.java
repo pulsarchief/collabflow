@@ -15,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskEvent;
+import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
 import com.collabflow.common.exception.BadRequestException;
 import com.collabflow.common.exception.ResourceNotFoundException;
@@ -63,14 +64,14 @@ public class TaskService {
     }
 
     @Cacheable(cacheNames = CACHE_TASKS, key = "#projectId")
-    public List<Task> getTasksForProject(UUID projectId) {
+    public List<TaskResponse> getTasksForProject(UUID projectId) {
         Project project = getProject(projectId);
-        return taskRepository.findByProject(project);
+        return taskRepository.findByProject(project).stream().map(this::toResponse).toList();
     }
 
     @Transactional
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
-    public Task createTask(TaskCreateRequest req, UUID updatedByUserId) {
+    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.projectId")
+    public TaskResponse createTask(TaskCreateRequest req, UUID updatedByUserId) {
         Project project = getProject(req.getProjectId(), updatedByUserId);
 
         Task task = new Task();
@@ -92,12 +93,12 @@ public class TaskService {
                 .status(saved.getStatus())
                 .updatedBy(updatedByUserId.toString())
                 .build());
-        return saved;
+        return toResponse(saved);
     }
 
     @Transactional
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.project.id")
-    public Task updateTask(UUID taskId, UUID projectId, TaskUpdateRequest req, UUID updatedByUserId) {
+    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.projectId")
+    public TaskResponse updateTask(UUID taskId, UUID projectId, TaskUpdateRequest req, UUID updatedByUserId) {
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
 
@@ -132,6 +133,18 @@ public class TaskService {
                 .status(saved.getStatus())
                 .updatedBy(updatedByUserId.toString())
                 .build());
-        return saved;
+        return toResponse(saved);
+    }
+
+    private TaskResponse toResponse(Task task) {
+        return TaskResponse.builder()
+                .id(task.getId())
+                .projectId(task.getProject().getId())
+                .assignedTo(task.getAssignedTo())
+                .title(task.getTitle())
+                .description(task.getDescription())
+                .status(task.getStatus())
+                .updatedAt(task.getUpdatedAt())
+                .build();
     }
 }

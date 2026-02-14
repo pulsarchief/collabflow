@@ -7,8 +7,6 @@ spring:
   application:
     name: gateway
   cloud:
-    compatibility-verifier:
-      enabled: false
     gateway:
       routes:
         - id: user-service
