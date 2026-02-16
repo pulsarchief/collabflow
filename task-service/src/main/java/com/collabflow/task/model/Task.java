@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -44,4 +45,7 @@ public class Task implements Serializable {
 
     @Column(nullable = false)
     private Instant updatedAt;
+
+    @Version
+    private long version;
 }
