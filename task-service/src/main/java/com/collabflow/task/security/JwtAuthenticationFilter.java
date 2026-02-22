@@ -1,10 +1,7 @@
 package com.collabflow.task.security;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
-
-import javax.crypto.SecretKey;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -12,13 +9,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import com.collabflow.common.security.JwtSecretValidator;
-import com.collabflow.common.util.UuidParser;
+import com.collabflow.common.security.AuthenticatedUser;
+import com.collabflow.common.security.JwtVerifier;
 
-import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -33,12 +27,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Value("${jwt.secret}")
     private String secret;
 
-    private SecretKey signingKey;
+    private JwtVerifier verifier;
 
     @PostConstruct
     void init() {
-        JwtSecretValidator.validate(secret);
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.verifier = JwtVerifier.create(secret);
     }
 
     @Override
@@ -49,20 +42,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
             String token = authHeader.substring(BEARER_PREFIX.length());
             try {
-                Claims claims = Jwts.parser()
-                        .verifyWith(signingKey)
-                        .build()
-                        .parseSignedClaims(token)
-                        .getPayload();
-
-                String subject = claims.getSubject();
-                if (!UuidParser.isValid(subject)) {
-                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid token subject");
-                    return;
-                }
+                AuthenticatedUser user = verifier.verify(token);
 
                 UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(subject, null, Collections.emptyList());
+                        new UsernamePasswordAuthenticationToken(user.userId().toString(), null, Collections.emptyList());
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException e) {
                 // Invalid tokens must be 401, never a 500.
