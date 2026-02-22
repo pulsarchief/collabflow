@@ -1,20 +1,13 @@
 package com.collabflow.user.security;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Date;
-import java.util.Map;
-
-import javax.crypto.SecretKey;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.collabflow.common.security.JwtSecretValidator;
+import com.collabflow.common.security.JwtVerifier;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 
 @Component
@@ -25,23 +18,14 @@ public class JwtUtil {
     @Value("${jwt.secret}")
     private String secret;
 
-    private SecretKey getKey() {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-    }
+    private JwtVerifier verifier;
 
     public String generateToken(String userId, String email) {
-        Instant issuedAt = Instant.now();
-        return Jwts.builder()
-                .subject(userId)
-                .claims(Map.of("email", email))
-                .issuedAt(Date.from(issuedAt))
-                .expiration(Date.from(issuedAt.plus(TOKEN_TTL)))
-                .signWith(getKey())
-                .compact();
+        return verifier.issue(UUID.fromString(userId), email, TOKEN_TTL);
     }
 
     @PostConstruct
-    void validateSecret() {
-        JwtSecretValidator.validate(secret);
+    void init() {
+        this.verifier = JwtVerifier.create(secret);
     }
 }

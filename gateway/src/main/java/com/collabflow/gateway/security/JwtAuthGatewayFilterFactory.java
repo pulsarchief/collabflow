@@ -1,7 +1,5 @@
 package com.collabflow.gateway.security;
 
-import java.nio.charset.StandardCharsets;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,11 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 
-import com.collabflow.common.security.JwtSecretValidator;
+import com.collabflow.common.security.JwtVerifier;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import reactor.core.publisher.Mono;
 
@@ -29,6 +24,8 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     @Value("${jwt.secret}")
     private String secret;
 
+    private JwtVerifier verifier;
+
     public JwtAuthGatewayFilterFactory() {
         super(Config.class);
     }
@@ -37,8 +34,8 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     }
 
     @PostConstruct
-    void validateSecret() {
-        JwtSecretValidator.validate(secret);
+    void init() {
+        this.verifier = JwtVerifier.create(secret);
     }
 
     @Override
@@ -56,16 +53,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 
             String token = authHeader.substring(BEARER_PREFIX.length());
             try {
-                Claims claims = Jwts.parser()
-                        .verifyWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)))
-                        .build()
-                        .parseSignedClaims(token)
-                        .getPayload();
-
-                String userId = claims.getSubject();
-                if (userId == null || userId.isBlank()) {
-                    return unauthorized(exchange);
-                }
+                verifier.verify(token);
                 return chain.filter(exchange);
             } catch (Exception e) {
                 log.warn("Rejected request with an invalid JWT on {}", path, e);

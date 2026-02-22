@@ -1,10 +1,7 @@
 package com.collabflow.notification.config;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-
-import javax.crypto.SecretKey;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.Message;
@@ -19,13 +16,11 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import com.collabflow.common.messaging.TaskEvents;
-import com.collabflow.common.security.JwtSecretValidator;
+import com.collabflow.common.security.AuthenticatedUser;
+import com.collabflow.common.security.JwtVerifier;
 import com.collabflow.common.util.UuidParser;
 
-import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 
@@ -44,13 +39,12 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     @Value("${app.task-service.url:http://localhost:8082}")
     private String taskServiceUrl;
 
-    private SecretKey signingKey;
+    private JwtVerifier verifier;
     private RestClient restClient;
 
     @PostConstruct
     void init() {
-        JwtSecretValidator.validate(secret);
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.verifier = JwtVerifier.create(secret);
         this.restClient = RestClient.builder().baseUrl(taskServiceUrl).build();
     }
 
@@ -80,22 +74,13 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
         String token = authHeader.substring(BEARER_PREFIX.length());
         try {
-            Claims claims = Jwts.parser()
-                    .verifyWith(signingKey)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
-
-            String subject = claims.getSubject();
-            if (!UuidParser.isValid(subject)) {
-                throw new MessageDeliveryException("Invalid token subject");
-            }
+            AuthenticatedUser user = verifier.verify(token);
 
             Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
             if (sessionAttributes == null) {
                 throw new MessageDeliveryException("No STOMP session attributes");
             }
-            sessionAttributes.put(SESSION_USER_ID, subject);
+            sessionAttributes.put(SESSION_USER_ID, user.userId().toString());
             sessionAttributes.put(SESSION_TOKEN, token);
         } catch (JwtException | IllegalArgumentException e) {
             log.warn("Rejected STOMP CONNECT with an invalid token", e);
