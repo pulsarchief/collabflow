@@ -35,7 +35,7 @@ class JwtAuthGatewayFilterFactoryTest {
     void setUp() {
         JwtAuthGatewayFilterFactory factory = new JwtAuthGatewayFilterFactory();
         ReflectionTestUtils.setField(factory, "secret", SECRET);
-        factory.validateSecret();
+        factory.init();
         filter = factory.apply(new JwtAuthGatewayFilterFactory.Config());
         chainReached.set(false);
     }
@@ -107,12 +107,12 @@ class JwtAuthGatewayFilterFactoryTest {
     }
 
     @Test
-    void nonUuidSubjectCurrentlyPassesGateway() {
-        // Downstream services reject non-UUID subjects; this pins gateway behaviour until CF-102.
+    void nonUuidSubjectIsUnauthorized() {
         MockServerWebExchange exchange = exchangeFor("/projects", "Bearer " + tokenFor("not-a-uuid"));
 
         run(exchange);
 
-        assertNull(exchange.getResponse().getStatusCode());
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        assertEquals(false, chainReached.get());
     }
 }
