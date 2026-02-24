@@ -55,6 +55,12 @@
         </dependency>
 
         <dependency>
+            <groupId>com.collabflow</groupId>
+            <artifactId>common-webmvc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <version>${lombok.version}</version>

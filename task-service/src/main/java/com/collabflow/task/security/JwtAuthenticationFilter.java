@@ -1,16 +1,20 @@
 package com.collabflow.task.security;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.collabflow.common.dto.ErrorResponse;
 import com.collabflow.common.security.AuthenticatedUser;
 import com.collabflow.common.security.JwtVerifier;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.jsonwebtoken.JwtException;
 import jakarta.annotation.PostConstruct;
@@ -28,6 +32,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private String secret;
 
     private JwtVerifier verifier;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @PostConstruct
     void init() {
@@ -48,12 +54,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new UsernamePasswordAuthenticationToken(user.userId().toString(), null, Collections.emptyList());
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException e) {
-                // Invalid tokens must be 401, never a 500.
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid or expired token");
+                unauthorized(request, response);
                 return;
             }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private void unauthorized(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        ErrorResponse body = ErrorResponse.builder()
+                .timestamp(Instant.now().toString())
+                .status(HttpServletResponse.SC_UNAUTHORIZED)
+                .error("401 UNAUTHORIZED")
+                .message("Invalid or expired token")
+                .path(request.getRequestURI())
+                .build();
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        objectMapper.writeValue(response.getOutputStream(), body);
     }
 }

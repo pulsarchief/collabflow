@@ -1,5 +1,7 @@
 package com.collabflow.gateway.security;
 
+import java.time.Instant;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -7,10 +9,14 @@ import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 
+import com.collabflow.common.dto.ErrorResponse;
 import com.collabflow.common.security.JwtVerifier;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.annotation.PostConstruct;
 import reactor.core.publisher.Mono;
@@ -25,6 +31,8 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     private String secret;
 
     private JwtVerifier verifier;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public JwtAuthGatewayFilterFactory() {
         super(Config.class);
@@ -64,6 +72,21 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 
     private Mono<Void> unauthorized(ServerWebExchange exchange) {
         exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-        return exchange.getResponse().setComplete();
+        exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+
+        ErrorResponse body = ErrorResponse.builder()
+                .timestamp(Instant.now().toString())
+                .status(HttpStatus.UNAUTHORIZED.value())
+                .error("401 UNAUTHORIZED")
+                .message("Invalid or expired token")
+                .path(exchange.getRequest().getPath().value())
+                .build();
+        try {
+            byte[] bytes = objectMapper.writeValueAsBytes(body);
+            return exchange.getResponse().writeWith(
+                    Mono.just(exchange.getResponse().bufferFactory().wrap(bytes)));
+        } catch (JsonProcessingException e) {
+            return exchange.getResponse().setComplete();
+        }
     }
 }
