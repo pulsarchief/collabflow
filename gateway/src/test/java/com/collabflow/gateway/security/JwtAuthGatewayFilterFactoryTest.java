@@ -2,6 +2,7 @@ package com.collabflow.gateway.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -85,6 +87,11 @@ class JwtAuthGatewayFilterFactoryTest {
 
         assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
         assertEquals(false, chainReached.get());
+        assertEquals(MediaType.APPLICATION_JSON,
+                exchange.getResponse().getHeaders().getContentType());
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertTrue(body.contains("\"status\":401"));
+        assertTrue(body.contains("Invalid or expired token"));
     }
 
     @Test
