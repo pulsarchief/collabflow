@@ -83,6 +83,37 @@ class AuthControllerTest {
     }
 
     @Test
+    void forwardedForIsUsedWhenRemoteIsTrustedProxy() {
+        RegisterRequest req = new RegisterRequest();
+        req.setName("Alice");
+        req.setEmail("alice@example.com");
+        req.setPassword("password123");
+
+        when(request.getHeader("X-Forwarded-For")).thenReturn("9.9.9.9, 10.0.0.1");
+        when(userRepository.findByEmailIgnoreCase("alice@example.com"))
+                .thenReturn(Optional.of(new User()));
+
+        assertThrows(ConflictException.class, () -> controller.register(req, request));
+        verify(rateLimiter).recordFailure("9.9.9.9:alice@example.com");
+    }
+
+    @Test
+    void forwardedForIsIgnoredWhenRemoteIsNotTrusted() {
+        RegisterRequest req = new RegisterRequest();
+        req.setName("Alice");
+        req.setEmail("alice@example.com");
+        req.setPassword("password123");
+
+        when(request.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(request.getHeader("X-Forwarded-For")).thenReturn("9.9.9.9");
+        when(userRepository.findByEmailIgnoreCase("alice@example.com"))
+                .thenReturn(Optional.of(new User()));
+
+        assertThrows(ConflictException.class, () -> controller.register(req, request));
+        verify(rateLimiter).recordFailure("10.0.0.5:alice@example.com");
+    }
+
+    @Test
     void loginReturnsTokenForValidPassword() {
         User user = new User();
         user.setId(UUID.randomUUID());
