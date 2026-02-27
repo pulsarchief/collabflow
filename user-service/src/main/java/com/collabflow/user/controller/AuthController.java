@@ -1,8 +1,10 @@
 package com.collabflow.user.controller;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +42,9 @@ public class AuthController {
     private final PasswordEncoder encoder;
     private final JwtUtil jwtUtil;
     private final RateLimiter rateLimiter;
+
+    @Value("${app.trusted-proxies:127.0.0.1}")
+    private List<String> trustedProxies = List.of("127.0.0.1");
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req,
@@ -100,10 +105,14 @@ public class AuthController {
     }
 
     private String rateLimitKey(HttpServletRequest request, String email) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String ip = (forwarded != null && !forwarded.isBlank())
-                ? forwarded.split(",")[0].trim()
-                : request.getRemoteAddr();
+        String remoteAddr = request.getRemoteAddr();
+        String ip = remoteAddr;
+        if (trustedProxies.contains(remoteAddr)) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                ip = forwarded.split(",")[0].trim();
+            }
+        }
         return ip + ":" + email;
     }
 }

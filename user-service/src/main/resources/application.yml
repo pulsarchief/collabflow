@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8081
 
 spring:
@@ -7,14 +8,14 @@ spring:
   application:
     name: user-service
   datasource:
-    url: jdbc:postgresql://localhost:5433/users_db?options=-c%20TimeZone=Asia/Kolkata
+    url: ${USER_DB_URL:jdbc:postgresql://localhost:5433/users_db?options=-c%20TimeZone=Asia/Kolkata}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: ${SHOW_SQL:false}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
@@ -30,3 +31,6 @@ management:
 
 jwt:
   secret: ${JWT_SECRET}
+
+app:
+  trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1}

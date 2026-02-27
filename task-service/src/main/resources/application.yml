@@ -1,5 +1,5 @@
 server:
-  address: 127.0.0.1
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8082
 
 jwt:
@@ -11,18 +11,18 @@ spring:
   application:
     name: task-service
   datasource:
-    url: jdbc:postgresql://localhost:5434/tasks_db
+    url: ${TASK_DB_URL:jdbc:postgresql://localhost:5434/tasks_db}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: ${SHOW_SQL:false}
     open-in-view: false
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   cache:
     type: redis
 
