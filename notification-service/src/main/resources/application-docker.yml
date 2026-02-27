@@ -1,0 +1,12 @@
+server:
+  address: 0.0.0.0
+
+spring:
+  data:
+    redis:
+      host: redis
+      port: 6379
+
+app:
+  task-service:
+    url: http://task-service:8082
