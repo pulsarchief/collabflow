@@ -10,6 +10,14 @@ spring:
         gateway:
             server:
                 webflux:
+                    forwarded:
+                        enabled: false
+                    x-forwarded:
+                        for-append: false
+                        host-append: false
+                        port-append: false
+                        proto-append: false
+                        prefix-append: false
                     httpclient:
                         connect-timeout: 5000
                         response-timeout: 30s
