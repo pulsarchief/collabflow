@@ -8,7 +8,7 @@ Version: 1.2.0
 
 | Service | Port | Responsibility |
 | --- | --- | --- |
-| API Gateway | 8080 | Single entry point. Validates JWTs on REST routes and forwards the authenticated identity. |
+| API Gateway | 8080 | Single entry point. Validates JWTs on REST routes. |
 | User Service | 8081 | Registration, login, BCrypt hashing, JWT issuance and auth rate limiting. |
 | Task Service | 8082 | Projects and tasks, ownership and assignee authorization, Redis caching and event publishing. |
 | Notification Service | 8083 | STOMP broker. Authenticates CONNECT frames, authorizes SUBSCRIBE frames and broadcasts task events. |
@@ -28,13 +28,19 @@ Create a `.env` file in the repository root using `.env.example` as a template. 
 
 `JWT_SECRET` must be at least 32 bytes. Generate one with `openssl rand -base64 48`.
 
-Optional overrides: `WS_ALLOWED_ORIGINS`, `TASK_SERVICE_URL`.
+Optional overrides: `WS_ALLOWED_ORIGINS`, `TASK_SERVICE_URL`, `USER_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `USER_DB_URL`, `TASK_DB_URL`, `REDIS_HOST`, `REDIS_PORT`, `SERVER_ADDRESS`, `SHOW_SQL`, `TRUSTED_PROXIES`.
+
+Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that expects the Compose service names (`postgres-users`, `postgres-tasks`, `redis`, `task-service`, ...). The services themselves are not containerised yet; `docker-compose.yml` only runs PostgreSQL and Redis.
 
 ## Running locally
 
 1. Start the infrastructure: `docker compose up -d`. PostgreSQL is available on ports 5433 (`users_db`) and 5434 (`tasks_db`); Redis is on 6379.
 2. Build: `./mvnw clean install -DskipTests`.
 3. Start the services in order: user-service, task-service, notification-service, gateway.
+
+## Tests
+
+`./mvnw test` runs the unit tests. They do not need PostgreSQL or Redis.
 
 ## API
 
@@ -72,9 +78,9 @@ curl -X GET http://localhost:8080/projects/<PROJECT_ID>/tasks \
 
 ## WebSocket updates
 
-Task events are published to the Redis channel `task-updates` and broadcast to `/topic/project.{projectId}`.
+Task events are published to the Redis channel `task-updates` and broadcast to `/topic/project.{projectId}`. Events carry an `eventId`, `occurredAt` and a snapshot of the task (`title`, `description`, `assignedTo`, `status`), so clients can update from the event instead of refetching. Events are not stored anywhere; refetch on reconnect if you may have missed one.
 
-A browser tester is included as `websocket-tester.html` in the repository root and in the static resources of user-service and notification-service; the three copies are identical. Serve it from an origin listed in `WS_ALLOWED_ORIGINS` (the notification-service copy at `http://localhost:8083/websocket-tester.html` works with the default configuration), paste a JWT and a project ID, connect, then trigger a task change. Opening the file from disk is rejected by the origin check.
+A browser tester is served by the notification service at `http://localhost:8083/websocket-tester.html`. It still needs an origin listed in `WS_ALLOWED_ORIGINS` (the default does), so paste a JWT and a project ID, connect, then trigger a task change. Opening a saved copy from disk is rejected by the origin check.
 
 ## What changed in 1.2.0
 
@@ -87,14 +93,22 @@ A browser tester is included as `websocket-tester.html` in the repository root a
 
 Version 1.1.0 introduced the security hardening: required JWT secret, task-service ownership checks, authenticated WebSocket frames, and localhost-only actuator ports.
 
+## In progress for 1.3.0
+
+- Unit tests in all modules (`./mvnw test`).
+- JWT verification is shared through common's `JwtVerifier`; the gateway now also rejects tokens without a UUID subject.
+- User-service and task-service share one exception handler from `common-webmvc`. The gateway and task service return the same JSON error shape on 401.
+- Service addresses are environment-configured, with a `docker` profile for Compose hostnames. The gateway replaces inbound `X-Forwarded-For` with the peer IP instead of appending to it.
+- WebSocket events include an id, timestamp and task snapshot.
+- Blank task titles are rejected on update, login takes the same time for unknown emails, cache deserialization is limited to known types, and the auth rate limiter evicts old keys instead of clearing all of them.
+
 ## Known limitations
 
-- Exception handling is duplicated between user-service and task-service; gateway and notification-service return different error shapes.
-- JWT parsing is implemented separately in four services, with slightly different subject validation.
-- User-service permits all requests at the Spring Security layer and relies on gateway filtering.
+- User-service permits all requests at the Spring Security layer. It binds to localhost by default and only trusts `X-Forwarded-For` from configured proxies, but it has no protected endpoints of its own yet.
 - Access tokens live for 24 hours with no refresh, revocation, or logout.
-
-- There is no automated test coverage yet.
+- Tests are unit tests only. There are no tests against PostgreSQL or Redis, and no end-to-end tests yet.
+- Real-time events are pub/sub only. Changes made while Redis or the notification service is down are missed.
+- The services are not containerised yet; `docker-compose.yml` only runs PostgreSQL and Redis.
 
 ## License
 
