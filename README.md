@@ -2,7 +2,7 @@
 
 Collabflow is a task-management API built as a set of Spring Boot microservices. It covers projects, assigned tasks, JWT authentication, Redis caching and real-time task updates over STOMP WebSockets.
 
-Version: 1.2.0
+Version: 1.3.0
 
 ## Architecture
 
@@ -93,7 +93,7 @@ A browser tester is served by the notification service at `http://localhost:8083
 
 Version 1.1.0 introduced the security hardening: required JWT secret, task-service ownership checks, authenticated WebSocket frames, and localhost-only actuator ports.
 
-## In progress for 1.3.0
+## What changed in 1.3.0
 
 - Unit tests in all modules (`./mvnw test`).
 - JWT verification is shared through common's `JwtVerifier`; the gateway now also rejects tokens without a UUID subject.
