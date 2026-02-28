@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -133,6 +134,21 @@ class AuthControllerTest {
 
         assertEquals("token-2", body.getToken());
         assertEquals(user.getId().toString(), body.getUserId());
+    }
+
+    @Test
+    void loginStillRejectsUnknownEmailWhenDummyHashMatches() {
+        LoginRequest req = new LoginRequest();
+        req.setEmail("ghost@example.com");
+        req.setPassword("password123");
+
+        when(userRepository.findByEmailIgnoreCase("ghost@example.com")).thenReturn(Optional.empty());
+        when(encoder.matches(eq("password123"), startsWith("$2a$10$"))).thenReturn(true);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> controller.login(req, request));
+        assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
+        verify(jwtUtil, never()).generateToken(any(), any());
     }
 
     @Test
