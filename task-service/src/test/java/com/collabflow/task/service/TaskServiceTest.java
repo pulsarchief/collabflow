@@ -1,6 +1,7 @@
 package com.collabflow.task.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -88,6 +89,10 @@ class TaskServiceTest {
         verify(eventPublisher).publishEvent(captor.capture());
         assertEquals("CREATED", captor.getValue().getType());
         assertEquals(ownerId.toString(), captor.getValue().getUpdatedBy());
+        assertNotNull(captor.getValue().getEventId());
+        assertEquals(response.getUpdatedAt(), captor.getValue().getOccurredAt());
+        assertEquals("First task", captor.getValue().getTitle());
+        assertEquals(assigneeId.toString(), captor.getValue().getAssignedTo());
     }
 
     @Test
@@ -128,6 +133,9 @@ class TaskServiceTest {
         ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertEquals("UPDATED", captor.getValue().getType());
+        assertNotNull(captor.getValue().getEventId());
+        assertEquals("Task", captor.getValue().getTitle());
+        assertEquals("IN_PROGRESS", captor.getValue().getStatus());
     }
 
     @Test
