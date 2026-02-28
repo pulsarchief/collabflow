@@ -43,8 +43,23 @@ public class RateLimiter {
                     return deque.isEmpty();
                 }
             });
-            if (failures.size() > MAX_TRACKED_KEYS) {
-                failures.clear();
+            while (failures.size() > MAX_TRACKED_KEYS) {
+                String oldestKey = null;
+                Instant oldestAttempt = null;
+                for (var entry : failures.entrySet()) {
+                    Instant lastAttempt;
+                    synchronized (entry.getValue()) {
+                        lastAttempt = entry.getValue().peekLast();
+                    }
+                    if (lastAttempt != null && (oldestAttempt == null || lastAttempt.isBefore(oldestAttempt))) {
+                        oldestKey = entry.getKey();
+                        oldestAttempt = lastAttempt;
+                    }
+                }
+                if (oldestKey == null) {
+                    break;
+                }
+                failures.remove(oldestKey);
             }
         }
     }
