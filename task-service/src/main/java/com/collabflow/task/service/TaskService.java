@@ -19,6 +19,7 @@ import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
 import com.collabflow.common.exception.BadRequestException;
 import com.collabflow.common.exception.ResourceNotFoundException;
+import com.collabflow.common.messaging.TaskEvents;
 import com.collabflow.common.util.UuidParser;
 import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
@@ -34,8 +35,6 @@ public class TaskService {
 
     private static final String CACHE_TASKS = "projectTasks";
     private static final String STATUS_BACKLOG = "BACKLOG";
-    private static final String EVENT_CREATED = "CREATED";
-    private static final String EVENT_UPDATED = "UPDATED";
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
@@ -86,13 +85,7 @@ public class TaskService {
         }
 
         Task saved = taskRepository.save(task);
-        eventPublisher.publishEvent(TaskEvent.builder()
-                .type(EVENT_CREATED)
-                .taskId(saved.getId().toString())
-                .projectId(project.getId().toString())
-                .status(saved.getStatus())
-                .updatedBy(updatedByUserId.toString())
-                .build());
+        publishTaskEvent(TaskEvents.TYPE_CREATED, saved, updatedByUserId);
         return toResponse(saved);
     }
 
@@ -126,14 +119,23 @@ public class TaskService {
         task.setUpdatedAt(Instant.now());
 
         Task saved = taskRepository.save(task);
+        publishTaskEvent(TaskEvents.TYPE_UPDATED, saved, updatedByUserId);
+        return toResponse(saved);
+    }
+
+    private void publishTaskEvent(String type, Task task, UUID updatedByUserId) {
         eventPublisher.publishEvent(TaskEvent.builder()
-                .type(EVENT_UPDATED)
-                .taskId(saved.getId().toString())
-                .projectId(saved.getProject().getId().toString())
-                .status(saved.getStatus())
+                .eventId(UUID.randomUUID().toString())
+                .type(type)
+                .taskId(task.getId().toString())
+                .projectId(task.getProject().getId().toString())
+                .occurredAt(task.getUpdatedAt())
+                .title(task.getTitle())
+                .description(task.getDescription())
+                .assignedTo(task.getAssignedTo() != null ? task.getAssignedTo().toString() : null)
+                .status(task.getStatus())
                 .updatedBy(updatedByUserId.toString())
                 .build());
-        return toResponse(saved);
     }
 
     private TaskResponse toResponse(Task task) {
