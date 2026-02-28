@@ -11,6 +11,7 @@ public class TaskUpdateRequest {
             message = "status must be BACKLOG, IN_PROGRESS or DONE")
     private String status;
 
+    @Pattern(regexp = "(?s).*\\S.*", message = "title must not be blank")
     @Size(max = 200, message = "title must be at most 200 characters")
     private String title;
 
