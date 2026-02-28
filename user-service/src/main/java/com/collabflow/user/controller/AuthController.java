@@ -37,6 +37,8 @@ public class AuthController {
     private static final Duration LOGIN_WINDOW = Duration.ofMinutes(15);
     private static final int REGISTER_MAX_FAILURES = 3;
     private static final Duration REGISTER_WINDOW = Duration.ofHours(1);
+    private static final String DUMMY_PASSWORD_HASH =
+            "$2a$10$HwNFtdw6OLA9obnxWAKqnex98N5h5yIRZuDjBNDk/ze1KhmlG3gIy";
 
     private final UserRepository userRepository;
     private final PasswordEncoder encoder;
@@ -83,7 +85,9 @@ public class AuthController {
         rateLimiter.ensureAllowed(key, LOGIN_MAX_FAILURES, LOGIN_WINDOW);
 
         User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
-        if (user == null || !encoder.matches(req.getPassword(), user.getPasswordHash())) {
+        String passwordHash = user != null ? user.getPasswordHash() : DUMMY_PASSWORD_HASH;
+        boolean passwordMatches = encoder.matches(req.getPassword(), passwordHash);
+        if (user == null || !passwordMatches) {
             rateLimiter.recordFailure(key);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");
         }

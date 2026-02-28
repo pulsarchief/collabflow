@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.collabflow.common.exception.TooManyRequestsException;
 
@@ -40,6 +43,18 @@ class RateLimiterTest {
         Thread.sleep(60);
 
         assertDoesNotThrow(() -> rateLimiter.ensureAllowed("key", 1, Duration.ofMillis(30)));
+    }
+
+    @Test
+    void trackedKeysStayBoundedUnderFlood() {
+        for (int i = 0; i < 10_500; i++) {
+            rateLimiter.recordFailure("key-" + i);
+        }
+
+        rateLimiter.ensureAllowed("new-key", 5, Duration.ofMinutes(15));
+
+        Map<?, ?> failures = (Map<?, ?>) ReflectionTestUtils.getField(rateLimiter, "failures");
+        assertTrue(failures.size() <= 10_000);
     }
 
     @Test
