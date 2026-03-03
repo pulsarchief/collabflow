@@ -1,48 +1,108 @@
 services:
     postgres-users:
-        image: bitnami/postgresql:latest
-        container_name: collabflow-postgres-users
+        image: postgres:16-alpine
         environment:
-            POSTGRESQL_USERNAME: ${DB_USERNAME:?DB_USERNAME must be set}
-            POSTGRESQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
-            POSTGRESQL_DATABASE: users_db
-            POSTGRESQL_TIMEZONE: Asia/Kolkata
+            POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME must be set}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+            POSTGRES_DB: users_db
+            TZ: Asia/Kolkata
         ports:
             - "5433:5432"
         volumes:
             - postgres_users_data:/var/lib/postgresql/data
         healthcheck:
-            test: ["CMD-SHELL", "pg_isready -U postgres -d users_db"]
+            test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d users_db"]
             interval: 10s
             timeout: 5s
             retries: 5
 
     postgres-tasks:
-        image: bitnami/postgresql:latest
-        container_name: collabflow-postgres-tasks
+        image: postgres:16-alpine
         environment:
-            POSTGRESQL_USERNAME: ${DB_USERNAME:?DB_USERNAME must be set}
-            POSTGRESQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
-            POSTGRESQL_DATABASE: tasks_db
-            POSTGRESQL_TIMEZONE: Asia/Kolkata
+            POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME must be set}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+            POSTGRES_DB: tasks_db
+            TZ: Asia/Kolkata
         ports:
             - "5434:5432"
         volumes:
             - postgres_tasks_data:/var/lib/postgresql/data
         healthcheck:
-            test: ["CMD-SHELL", "pg_isready -U postgres -d tasks_db"]
+            test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d tasks_db"]
             interval: 10s
             timeout: 5s
             retries: 5
 
     redis:
         image: redis:7
-        container_name: collabflow-redis
         ports:
             - "6379:6379"
         command: ["redis-server", "--appendonly", "yes"]
         volumes:
             - redis_data:/data
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+
+    user-service:
+        build:
+            context: .
+            dockerfile: user-service/Dockerfile
+        environment:
+            SPRING_PROFILES_ACTIVE: docker
+            DB_USERNAME: ${DB_USERNAME:?DB_USERNAME must be set}
+            DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+            JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+        depends_on:
+            postgres-users:
+                condition: service_healthy
+
+    task-service:
+        build:
+            context: .
+            dockerfile: task-service/Dockerfile
+        environment:
+            SPRING_PROFILES_ACTIVE: docker
+            DB_USERNAME: ${DB_USERNAME:?DB_USERNAME must be set}
+            DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+            JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+        depends_on:
+            postgres-tasks:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    notification-service:
+        build:
+            context: .
+            dockerfile: notification-service/Dockerfile
+        environment:
+            SPRING_PROFILES_ACTIVE: docker
+            JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+        depends_on:
+            redis:
+                condition: service_healthy
+            task-service:
+                condition: service_started
+
+    gateway:
+        build:
+            context: .
+            dockerfile: gateway/Dockerfile
+        environment:
+            SPRING_PROFILES_ACTIVE: docker
+            JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+        ports:
+            - "8080:8080"
+        depends_on:
+            user-service:
+                condition: service_started
+            task-service:
+                condition: service_started
+            notification-service:
+                condition: service_started
 
 volumes:
     postgres_users_data:
