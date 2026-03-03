@@ -6,11 +6,11 @@ Version: 1.3.0
 
 ## Architecture
 
-| Service | Port | Responsibility |
-| --- | --- | --- |
-| API Gateway | 8080 | Single entry point. Validates JWTs on REST routes. |
-| User Service | 8081 | Registration, login, BCrypt hashing, JWT issuance and auth rate limiting. |
-| Task Service | 8082 | Projects and tasks, ownership and assignee authorization, Redis caching and event publishing. |
+| Service              | Port | Responsibility                                                                                      |
+| -------------------- | ---- | --------------------------------------------------------------------------------------------------- |
+| API Gateway          | 8080 | Single entry point. Validates JWTs on REST routes.                                                  |
+| User Service         | 8081 | Registration, login, BCrypt hashing, JWT issuance and auth rate limiting.                           |
+| Task Service         | 8082 | Projects and tasks, ownership and assignee authorization, Redis caching and event publishing.       |
 | Notification Service | 8083 | STOMP broker. Authenticates CONNECT frames, authorizes SUBSCRIBE frames and broadcasts task events. |
 
 Actuator is isolated on separate localhost management ports (9090–9093) and exposes only `health` and `info`.
@@ -20,7 +20,7 @@ The `/ws/**` route is public at the HTTP level because browsers cannot set WebSo
 ## Prerequisites
 
 - Java 21
-- Docker (for PostgreSQL and Redis)
+- Docker (for the full stack, or just PostgreSQL and Redis when running services locally)
 
 ## Configuration
 
@@ -30,13 +30,12 @@ Create a `.env` file in the repository root using `.env.example` as a template. 
 
 Optional overrides: `WS_ALLOWED_ORIGINS`, `TASK_SERVICE_URL`, `USER_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `USER_DB_URL`, `TASK_DB_URL`, `REDIS_HOST`, `REDIS_PORT`, `SERVER_ADDRESS`, `SHOW_SQL`, `TRUSTED_PROXIES`.
 
-Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that expects the Compose service names (`postgres-users`, `postgres-tasks`, `redis`, `task-service`, ...). The services themselves are not containerised yet; `docker-compose.yml` only runs PostgreSQL and Redis.
+Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that expects the Compose service names (`postgres-users`, `postgres-tasks`, `redis`, `task-service`, ...). Every service has a multi-stage `Dockerfile`, and `docker-compose.yml` runs the whole stack (PostgreSQL, Redis, and all four services; only the gateway's port 8080 is published to the host). Schemas are owned by Flyway (`V1__init.sql` baselines in `user-service` and `task-service`) with Hibernate in `validate` mode, so the schema is never auto-altered at startup.
 
 ## Running locally
 
-1. Start the infrastructure: `docker compose up -d`. PostgreSQL is available on ports 5433 (`users_db`) and 5434 (`tasks_db`); Redis is on 6379.
-2. Build: `./mvnw clean install -DskipTests`.
-3. Start the services in order: user-service, task-service, notification-service, gateway.
+1. Start the whole stack: `docker compose up --build`. The gateway is on port 8080; PostgreSQL is available on ports 5433 (`users_db`) and 5434 (`tasks_db`); Redis is on 6379.
+2. Or run locally without containers: `docker compose up -d postgres-users postgres-tasks redis`, build with `./mvnw clean install -DskipTests`, then start the services in order: user-service, task-service, notification-service, gateway.
 
 ## Tests
 
@@ -108,7 +107,6 @@ Version 1.1.0 introduced the security hardening: required JWT secret, task-servi
 - Access tokens live for 24 hours with no refresh, revocation, or logout.
 - Tests are unit tests only. There are no tests against PostgreSQL or Redis, and no end-to-end tests yet.
 - Real-time events are pub/sub only. Changes made while Redis or the notification service is down are missed.
-- The services are not containerised yet; `docker-compose.yml` only runs PostgreSQL and Redis.
 
 ## License
 

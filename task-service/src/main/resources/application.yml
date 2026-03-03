@@ -16,9 +16,11 @@ spring:
     password: ${DB_PASSWORD}
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: ${SHOW_SQL:false}
     open-in-view: false
+  flyway:
+    baseline-on-migrate: true
   data:
     redis:
       host: ${REDIS_HOST:localhost}
