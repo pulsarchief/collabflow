@@ -24,6 +24,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import com.collabflow.common.dto.ErrorResponse;
 import com.collabflow.common.exception.BadRequestException;
 import com.collabflow.common.exception.ConflictException;
+import com.collabflow.common.exception.ForbiddenException;
+import com.collabflow.common.exception.GoneException;
 import com.collabflow.common.exception.ResourceNotFoundException;
 import com.collabflow.common.exception.TooManyRequestsException;
 
@@ -41,6 +43,16 @@ public abstract class AbstractGlobalExceptionHandler extends ResponseEntityExcep
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<Object> handleBadRequest(BadRequestException ex, WebRequest request) {
         return response(HttpStatus.BAD_REQUEST, ex.getMessage(), request, null, new HttpHeaders());
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<Object> handleForbidden(ForbiddenException ex, WebRequest request) {
+        return response(HttpStatus.FORBIDDEN, ex.getMessage(), request, null, new HttpHeaders());
+    }
+
+    @ExceptionHandler(GoneException.class)
+    public ResponseEntity<Object> handleGone(GoneException ex, WebRequest request) {
+        return response(HttpStatus.GONE, ex.getMessage(), request, null, new HttpHeaders());
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

@@ -1,4 +1,4 @@
-package com.collabflow.task.security;
+package com.collabflow.common.web.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -16,6 +16,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.security.JwtVerifier;
 
 import jakarta.servlet.FilterChain;
@@ -45,7 +46,8 @@ class JwtAuthenticationFilterTest {
     @Test
     void validTokenSetsAuthenticationAndContinuesChain() throws Exception {
         UUID userId = UUID.randomUUID();
-        String token = JwtVerifier.create(SECRET).issue(userId, "alice@example.com", Duration.ofHours(1));
+        String token = JwtVerifier.create(SECRET).issue(userId, "alice@example.com", Duration.ofHours(1),
+                PlatformRole.PLATFORM_ADMIN);
 
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/tasks");
         request.addHeader("Authorization", "Bearer " + token);
@@ -54,7 +56,10 @@ class JwtAuthenticationFilterTest {
         filter.doFilter(request, response, chain);
 
         assertTrue(chainReached.get());
-        assertEquals(userId.toString(), SecurityContextHolder.getContext().getAuthentication().getName());
+        assertEquals(userId, AuthContext.currentUserId());
+        assertEquals("alice@example.com", AuthContext.currentEmail());
+        assertEquals(PlatformRole.PLATFORM_ADMIN, AuthContext.currentPlatformRole());
+        assertEquals(token, AuthContext.currentToken());
     }
 
     @Test

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.task.model.Project;
-import com.collabflow.task.security.AuthContext;
+import com.collabflow.common.web.security.AuthContext;
 import com.collabflow.task.service.TaskService;
 
 import jakarta.validation.Valid;

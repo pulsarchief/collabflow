@@ -1,17 +1,19 @@
-package com.collabflow.task.security;
+package com.collabflow.common.web.security;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.util.Collections;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.collabflow.common.dto.ErrorResponse;
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.security.AuthenticatedUser;
 import com.collabflow.common.security.JwtVerifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -49,9 +51,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = authHeader.substring(BEARER_PREFIX.length());
             try {
                 AuthenticatedUser user = verifier.verify(token);
+                PlatformRole role = user.platformRole() == null ? PlatformRole.USER : user.platformRole();
 
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(user.userId().toString(), null, Collections.emptyList());
+                UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                        user, token, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException e) {
                 unauthorized(request, response);
