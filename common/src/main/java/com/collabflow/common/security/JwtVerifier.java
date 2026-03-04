@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.util.UuidParser;
 
 import io.jsonwebtoken.Claims;
@@ -40,14 +41,31 @@ public final class JwtVerifier {
             throw new MalformedJwtException("Invalid token subject");
         }
 
-        return new AuthenticatedUser(UUID.fromString(subject), claims.get("email", String.class));
+        return new AuthenticatedUser(UUID.fromString(subject), claims.get("email", String.class),
+                parsePlatformRole(claims.get("platformRole", String.class)));
+    }
+
+    private PlatformRole parsePlatformRole(String claim) {
+        if (claim == null) {
+            return PlatformRole.USER;
+        }
+        try {
+            return PlatformRole.valueOf(claim);
+        } catch (IllegalArgumentException e) {
+            return PlatformRole.USER;
+        }
     }
 
     public String issue(UUID userId, String email, Duration ttl) {
+        return issue(userId, email, ttl, PlatformRole.USER);
+    }
+
+    public String issue(UUID userId, String email, Duration ttl, PlatformRole platformRole) {
         Instant issuedAt = Instant.now();
         return Jwts.builder()
                 .subject(userId.toString())
                 .claim("email", email)
+                .claim("platformRole", (platformRole == null ? PlatformRole.USER : platformRole).name())
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(issuedAt.plus(ttl)))
                 .signWith(signingKey)

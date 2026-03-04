@@ -12,6 +12,8 @@ import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.Test;
 
+import com.collabflow.common.enums.PlatformRole;
+
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -31,6 +33,30 @@ class JwtVerifierTest {
 
         assertEquals(userId, user.userId());
         assertEquals("alice@example.com", user.email());
+    }
+
+    @Test
+    void platformRoleRoundsTripAndDefaultsToUser() {
+        UUID userId = UUID.randomUUID();
+
+        String adminToken = verifier.issue(userId, "admin@example.com", Duration.ofHours(1),
+                PlatformRole.PLATFORM_ADMIN);
+        assertEquals(PlatformRole.PLATFORM_ADMIN, verifier.verify(adminToken).platformRole());
+
+        String legacyToken = verifier.issue(userId, "alice@example.com", Duration.ofHours(1));
+        assertEquals(PlatformRole.USER, verifier.verify(legacyToken).platformRole());
+    }
+
+    @Test
+    void tokenWithoutPlatformRoleClaimDefaultsToUser() {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(key)
+                .compact();
+
+        assertEquals(PlatformRole.USER, verifier.verify(token).platformRole());
     }
 
     @Test
