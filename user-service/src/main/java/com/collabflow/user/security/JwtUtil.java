@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.security.JwtVerifier;
 
 import jakarta.annotation.PostConstruct;
@@ -20,8 +21,9 @@ public class JwtUtil {
 
     private JwtVerifier verifier;
 
-    public String generateToken(String userId, String email) {
-        return verifier.issue(UUID.fromString(userId), email, TOKEN_TTL);
+    public String generateToken(String userId, String email, PlatformRole platformRole) {
+        return verifier.issue(UUID.fromString(userId), email, TOKEN_TTL,
+                platformRole == null ? PlatformRole.USER : platformRole);
     }
 
     @PostConstruct
