@@ -8,3 +8,7 @@ spring:
     redis:
       host: redis
       port: 6379
+
+app:
+  user-service:
+    url: http://user-service:8081

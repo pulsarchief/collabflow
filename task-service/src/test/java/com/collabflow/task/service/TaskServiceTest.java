@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,40 +18,64 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
-import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
-import com.collabflow.common.exception.BadRequestException;
-import com.collabflow.common.exception.ResourceNotFoundException;
+import com.collabflow.common.enums.ProjectRole;
+import com.collabflow.common.enums.ProjectVisibility;
+import com.collabflow.common.enums.TaskPriority;
+import com.collabflow.common.enums.TaskStatus;
+import com.collabflow.common.enums.WorkspaceRole;
+import com.collabflow.common.enums.WorkspaceStatus;
+import com.collabflow.common.exception.ConflictException;
+import com.collabflow.common.exception.ForbiddenException;
 import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
-import com.collabflow.task.repo.ProjectRepository;
+import com.collabflow.task.model.WorkspaceMemberProjection;
+import com.collabflow.task.model.WorkspaceMemberProjectionId;
 import com.collabflow.task.repo.TaskRepository;
+import com.collabflow.task.service.ProjectAccessService.ProjectAccess;
+import com.collabflow.task.service.ProjectAccessService.WorkspaceAccess;
 
 class TaskServiceTest {
 
-    private final ProjectRepository projectRepository = mock(ProjectRepository.class);
     private final TaskRepository taskRepository = mock(TaskRepository.class);
+    private final ProjectAccessService projectAccessService = mock(ProjectAccessService.class);
+    private final TaskRedisCacheService cacheService = mock(TaskRedisCacheService.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    private final TaskService taskService = new TaskService(
+            taskRepository, projectAccessService, cacheService, eventPublisher);
 
-    private final TaskService taskService = new TaskService(projectRepository, taskRepository, eventPublisher);
-
+    private final UUID workspaceId = UUID.randomUUID();
+    private final UUID projectId = UUID.randomUUID();
     private final UUID ownerId = UUID.randomUUID();
     private final UUID assigneeId = UUID.randomUUID();
     private final UUID strangerId = UUID.randomUUID();
-    private final UUID projectId = UUID.randomUUID();
+    private final String token = "token";
 
-    private Project projectOwnedBy(UUID owner) {
+    private Project project() {
         Project project = new Project();
         project.setId(projectId);
         project.setName("Project");
-        project.setOwnerId(owner);
+        project.setOwnerId(ownerId);
+        project.setWorkspaceId(workspaceId);
+        project.setVisibility(ProjectVisibility.PRIVATE);
+        project.setCreatedAt(Instant.now());
         return project;
+    }
+
+    private ProjectAccess access(ProjectRole role) {
+        var projection = new WorkspaceMemberProjection(
+                new WorkspaceMemberProjectionId(workspaceId, ownerId),
+                WorkspaceRole.WORKSPACE_MEMBER, WorkspaceStatus.ACTIVE, Instant.now());
+        return new ProjectAccess(project(), role, new WorkspaceAccess(projection));
+    }
+
+    private void stubAccess(ProjectRole role) {
+        when(projectAccessService.resolveProject(eq(workspaceId), eq(projectId), any(), eq(token)))
+                .thenReturn(access(role));
     }
 
     private void stubSavedTask() {
@@ -62,131 +88,137 @@ class TaskServiceTest {
         });
     }
 
-    @Test
-    void getProjectHidesForeignProjectAsNotFound() {
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(projectOwnedBy(ownerId)));
-
-        assertThrows(ResourceNotFoundException.class, () -> taskService.getProject(projectId, strangerId));
-        assertEquals(projectOwnedBy(ownerId).getOwnerId(),
-                taskService.getProject(projectId, ownerId).getOwnerId());
-    }
-
-    @Test
-    void createTaskByOwnerPublishesCreatedEvent() {
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(projectOwnedBy(ownerId)));
-        stubSavedTask();
-
-        TaskCreateRequest req = new TaskCreateRequest();
-        req.setProjectId(projectId);
-        req.setTitle("First task");
-        req.setAssignedTo(assigneeId.toString());
-
-        TaskResponse response = taskService.createTask(req, ownerId);
-
-        assertEquals("BACKLOG", response.getStatus());
-        assertEquals(assigneeId, response.getAssignedTo());
-        ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertEquals("CREATED", captor.getValue().getType());
-        assertEquals(ownerId.toString(), captor.getValue().getUpdatedBy());
-        assertNotNull(captor.getValue().getEventId());
-        assertEquals(response.getUpdatedAt(), captor.getValue().getOccurredAt());
-        assertEquals("First task", captor.getValue().getTitle());
-        assertEquals(assigneeId.toString(), captor.getValue().getAssignedTo());
-    }
-
-    @Test
-    void createTaskByNonOwnerIsRejected() {
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(projectOwnedBy(ownerId)));
-
-        TaskCreateRequest req = new TaskCreateRequest();
-        req.setProjectId(projectId);
-        req.setTitle("Nope");
-
-        assertThrows(ResourceNotFoundException.class, () -> taskService.createTask(req, strangerId));
-        verify(taskRepository, never()).save(any());
-    }
-
     private Task assignedTask() {
         Task task = new Task();
         task.setId(UUID.randomUUID());
-        task.setProject(projectOwnedBy(ownerId));
+        task.setProject(project());
+        task.setWorkspaceId(workspaceId);
         task.setTitle("Task");
-        task.setStatus("BACKLOG");
+        task.setStatus(TaskStatus.BACKLOG);
+        task.setPriority(TaskPriority.MEDIUM);
+        task.setPosition(1000L);
         task.setAssignedTo(assigneeId);
+        task.setCreatedBy(ownerId);
+        task.setCreatedAt(Instant.now());
+        task.setUpdatedAt(Instant.now());
+        task.setVersion(5L);
         return task;
     }
 
     @Test
-    void updateTaskByAssigneePublishesUpdatedEvent() {
+    void createTaskByContributorPublishesCreatedEvent() {
+        stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(taskRepository.findMaxPosition(projectId, workspaceId, TaskStatus.BACKLOG)).thenReturn(0L);
+        stubSavedTask();
+
+        TaskCreateRequest req = new TaskCreateRequest();
+        req.setTitle("First task");
+        req.setAssignedTo(assigneeId);
+
+        TaskResponse response = taskService.createTask(workspaceId, projectId, ownerId, token, req);
+
+        assertEquals(TaskStatus.BACKLOG, response.getStatus());
+        assertEquals(assigneeId, response.getAssignedTo());
+        assertEquals(1000L, response.getPosition());
+        ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertEquals("CREATED", captor.getValue().getType());
+        assertEquals(workspaceId.toString(), captor.getValue().getWorkspaceId());
+        assertEquals(ownerId.toString(), captor.getValue().getUpdatedBy());
+    }
+
+    @Test
+    void createTaskByViewerIsForbidden() {
+        stubAccess(ProjectRole.PROJECT_VIEWER);
+
+        TaskCreateRequest req = new TaskCreateRequest();
+        req.setTitle("Nope");
+
+        assertThrows(ForbiddenException.class,
+                () -> taskService.createTask(workspaceId, projectId, strangerId, token, req));
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void updateTaskByAssigneeMovesCard() {
         Task task = assignedTask();
-        when(taskRepository.findById(task.getId())).thenReturn(Optional.of(task));
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(task.getProject()));
+        stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
+                .thenReturn(Optional.of(task));
+        when(taskRepository.findByProjectIdAndWorkspaceIdAndStatusOrderByPositionAsc(
+                projectId, workspaceId, TaskStatus.IN_PROGRESS)).thenReturn(List.of());
         stubSavedTask();
 
         TaskUpdateRequest req = new TaskUpdateRequest();
-        req.setStatus("IN_PROGRESS");
+        req.setStatus(TaskStatus.IN_PROGRESS);
+        req.setVersion(5L);
 
-        TaskResponse response = taskService.updateTask(task.getId(), projectId, req, assigneeId);
+        TaskResponse response = taskService.updateTask(workspaceId, projectId, task.getId(), assigneeId, token, req);
 
-        assertEquals("IN_PROGRESS", response.getStatus());
+        assertEquals(TaskStatus.IN_PROGRESS, response.getStatus());
         ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
         verify(eventPublisher).publishEvent(captor.capture());
         assertEquals("UPDATED", captor.getValue().getType());
-        assertNotNull(captor.getValue().getEventId());
-        assertEquals("Task", captor.getValue().getTitle());
-        assertEquals("IN_PROGRESS", captor.getValue().getStatus());
     }
 
     @Test
-    void updateTaskByStrangerIsForbidden() {
+    void updateTaskWithStaleVersionConflicts() {
         Task task = assignedTask();
-        when(taskRepository.findById(task.getId())).thenReturn(Optional.of(task));
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(task.getProject()));
+        stubAccess(ProjectRole.PROJECT_OWNER);
+        when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
+                .thenReturn(Optional.of(task));
 
         TaskUpdateRequest req = new TaskUpdateRequest();
-        req.setStatus("DONE");
+        req.setStatus(TaskStatus.DONE);
+        req.setVersion(2L);
 
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> taskService.updateTask(task.getId(), projectId, req, strangerId));
-        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        assertThrows(ConflictException.class,
+                () -> taskService.updateTask(workspaceId, projectId, task.getId(), ownerId, token, req));
+        verify(taskRepository, never()).save(any());
     }
 
     @Test
-    void updateTaskWithMismatchedProjectIdIsBadRequest() {
+    void priorityChangeByNonTrioContributorIsForbidden() {
         Task task = assignedTask();
-        when(taskRepository.findById(task.getId())).thenReturn(Optional.of(task));
+        stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
+                .thenReturn(Optional.of(task));
 
         TaskUpdateRequest req = new TaskUpdateRequest();
-        req.setStatus("DONE");
+        req.setPriority(TaskPriority.HIGH);
 
-        assertThrows(BadRequestException.class,
-                () -> taskService.updateTask(task.getId(), UUID.randomUUID(), req, ownerId));
+        assertThrows(ForbiddenException.class,
+                () -> taskService.updateTask(workspaceId, projectId, task.getId(), strangerId, token, req));
+        verify(taskRepository, never()).save(any());
     }
 
     @Test
-    void tasksForProjectAreMappedToFlatDtos() {
-        Project project = projectOwnedBy(ownerId);
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
-        when(taskRepository.findByProject(project)).thenReturn(List.of(assignedTask()));
+    void deleteByStrangerIsForbidden() {
+        Task task = assignedTask();
+        stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
+                .thenReturn(Optional.of(task));
 
-        List<TaskResponse> responses = taskService.getTasksForProject(projectId);
-
-        assertEquals(1, responses.size());
-        assertEquals(projectId, responses.get(0).getProjectId());
-        assertEquals(assigneeId, responses.get(0).getAssignedTo());
+        assertThrows(ForbiddenException.class,
+                () -> taskService.deleteTask(workspaceId, projectId, task.getId(), strangerId, token));
+        verify(taskRepository, never()).delete(any());
     }
 
     @Test
-    void createProjectStampsOwner() {
-        when(projectRepository.save(any(Project.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    void listTasksFiltersCachedListInMemory() {
+        stubAccess(ProjectRole.PROJECT_VIEWER);
+        TaskResponse backlog = TaskResponse.builder().id(UUID.randomUUID()).status(TaskStatus.BACKLOG)
+                .priority(TaskPriority.LOW).assignedTo(assigneeId).build();
+        TaskResponse done = TaskResponse.builder().id(UUID.randomUUID()).status(TaskStatus.DONE)
+                .priority(TaskPriority.HIGH).assignedTo(assigneeId).build();
+        when(cacheService.getTasks(workspaceId, projectId)).thenReturn(Optional.of(List.of(backlog, done)));
 
-        ProjectCreateRequest req = new ProjectCreateRequest();
-        req.setName("New project");
+        List<TaskResponse> filtered = taskService.listTasks(workspaceId, projectId, strangerId, token,
+                TaskStatus.DONE, null, null);
 
-        Project created = taskService.createProject(req, ownerId);
-
-        assertEquals(ownerId, created.getOwnerId());
-        assertEquals("New project", created.getName());
+        assertEquals(1, filtered.size());
+        assertEquals(TaskStatus.DONE, filtered.get(0).getStatus());
+        assertNotNull(filtered.get(0).getId());
+        verify(taskRepository, never()).findByProjectIdAndWorkspaceIdOrderByStatusAscPositionAsc(any(), any());
     }
 }
