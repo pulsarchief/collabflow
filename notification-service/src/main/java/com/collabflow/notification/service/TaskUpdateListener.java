@@ -21,6 +21,7 @@ public class TaskUpdateListener implements MessageListener {
 
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper;
+    private final SessionRegistry sessionRegistry;
 
     @Override
     public void onMessage(Message message, byte[] pattern) {
@@ -28,6 +29,10 @@ public class TaskUpdateListener implements MessageListener {
             TaskEvent event = objectMapper.readValue(
                     new String(message.getBody(), StandardCharsets.UTF_8), TaskEvent.class);
             messagingTemplate.convertAndSend(TaskEvents.PROJECT_TOPIC_PREFIX + event.getProjectId(), event);
+            if (event.getWorkspaceId() != null) {
+                sessionRegistry.recordProjectWorkspace(event.getProjectId(), event.getWorkspaceId());
+                messagingTemplate.convertAndSend(TaskEvents.WORKSPACE_TOPIC_PREFIX + event.getWorkspaceId(), event);
+            }
         } catch (Exception e) {
             log.error("Error processing task update message from Redis", e);
         }

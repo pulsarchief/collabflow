@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthInterceptor stompAuthInterceptor;
+    private final StompSessionHandshakeHandler stompSessionHandshakeHandler;
 
     @Value("${app.ws.allowed-origins}")
     private String[] allowedOrigins;
@@ -23,7 +24,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOrigins(allowedOrigins);
+                .setAllowedOrigins(allowedOrigins)
+                .setHandshakeHandler(stompSessionHandshakeHandler);
     }
 
     @Override
