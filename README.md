@@ -1,6 +1,6 @@
 # Collabflow
 
-Collabflow is a task-management API built as a set of Spring Boot microservices. It covers projects, assigned tasks, JWT authentication, Redis caching and real-time task updates over STOMP WebSockets.
+Collabflow is a multi-tenant task-management API built as a set of Spring Boot microservices. It covers workspaces with two-plane RBAC (PaaS platform roles plus workspace/project memberships), projects and assigned tasks, JWT authentication, Redis caching, and real-time task updates over STOMP WebSockets.
 
 Version: 1.3.0
 
@@ -8,10 +8,10 @@ Version: 1.3.0
 
 | Service              | Port | Responsibility                                                                                      |
 | -------------------- | ---- | --------------------------------------------------------------------------------------------------- |
-| API Gateway          | 8080 | Single entry point. Validates JWTs on REST routes.                                                  |
-| User Service         | 8081 | Registration, login, BCrypt hashing, JWT issuance and auth rate limiting.                           |
-| Task Service         | 8082 | Projects and tasks, ownership and assignee authorization, Redis caching and event publishing.       |
-| Notification Service | 8083 | STOMP broker. Authenticates CONNECT frames, authorizes SUBSCRIBE frames and broadcasts task events. |
+| API Gateway          | 8080 | Single entry point. Stateless JWT verification, `platformRole` perimeter guard for `/admin/**`, and tenant-aware routing. |
+| User Service         | 8081 | Identity and auth, PaaS operator plane (`/admin/**` + audit logs), workspaces, members, invites, and post-commit `workspace-events` publishing. |
+| Task Service         | 8082 | Tenant-scoped projects and tasks with hierarchical RBAC, a synced `workspace_members_projection`, Redis ACL/task caches, SQL project summaries, and event publishing. |
+| Notification Service | 8083 | STOMP broker. Authenticates CONNECT, authorizes SUBSCRIBE from the Redis ACL cache (with HTTP fallback), fans out to project/workspace topics, and force-disconnects revoked sessions. |
 
 Actuator is isolated on separate localhost management ports (9090–9093) and exposes only `health` and `info`.
 
@@ -30,7 +30,7 @@ Create a `.env` file in the repository root using `.env.example` as a template. 
 
 Optional overrides: `WS_ALLOWED_ORIGINS`, `TASK_SERVICE_URL`, `USER_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `USER_DB_URL`, `TASK_DB_URL`, `REDIS_HOST`, `REDIS_PORT`, `SERVER_ADDRESS`, `SHOW_SQL`, `TRUSTED_PROXIES`.
 
-Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that expects the Compose service names (`postgres-users`, `postgres-tasks`, `redis`, `task-service`, ...). Every service has a multi-stage `Dockerfile`, and `docker-compose.yml` runs the whole stack (PostgreSQL, Redis, and all four services; only the gateway's port 8080 is published to the host). Schemas are owned by Flyway (`V1__init.sql` baselines in `user-service` and `task-service`) with Hibernate in `validate` mode, so the schema is never auto-altered at startup.
+Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that expects the Compose service names (`postgres-users`, `postgres-tasks`, `redis`, `task-service`, ...). Every service has a multi-stage `Dockerfile`, and `docker-compose.yml` runs the whole stack (PostgreSQL, Redis, and all four services; only the gateway's port 8080 is published to the host). Schemas are owned by Flyway (`V1__init.sql` baselines, plus `V2__workspaces_and_rbac.sql` in `user-service` and `task-service`) with Hibernate in `validate` mode, so the schema is never auto-altered at startup.
 
 ## Running locally
 
@@ -43,9 +43,9 @@ Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that exp
 
 ## API
 
-Every endpoint except `/auth/register` and `/auth/login` requires `Authorization: Bearer <token>`. Projects are visible only to their owner; tasks may also be updated by their assignee. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour).
+Every endpoint except `POST /auth/register` and `POST /auth/login` requires `Authorization: Bearer <token>` (tokens carry `sub`, `email`, and `platformRole` claims). Access is tenant-scoped under `/workspaces/{workspaceId}/...`: foreign-tenant projects/tasks answer 404, suspended workspaces answer 403 to members, and effective project roles resolve from explicit `project_members` rows first, then workspace visibility. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour).
 
-Task responses are flat DTOs containing `projectId`; there is no nested `project` object.
+Task responses are flat DTOs containing `projectId` and `workspaceId`; there is no nested `project` object.
 
 ```bash
 curl -X POST http://localhost:8080/auth/register \
@@ -56,30 +56,43 @@ curl -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"alice@example.com","password":"password123"}'
 
-curl -X POST http://localhost:8080/projects \
+curl -X POST http://localhost:8080/workspaces \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"name":"Example","description":"Example project"}'
+  -d '{"name":"Acme"}'
 
-curl -X POST http://localhost:8080/tasks \
+curl -X POST http://localhost:8080/workspaces/<WORKSPACE_ID>/projects \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"projectId":"<PROJECT_ID>","title":"First task"}'
+  -d '{"name":"Example","description":"Example project","visibility":"WORKSPACE"}'
 
-curl -X PATCH "http://localhost:8080/tasks/<TASK_ID>?projectId=<PROJECT_ID>" \
+curl -X POST http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"status":"IN_PROGRESS"}'
+  -d '{"title":"First task"}'
 
-curl -X GET http://localhost:8080/projects/<PROJECT_ID>/tasks \
+curl -X PATCH http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks/<TASK_ID> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"IN_PROGRESS","version":0}'
+
+curl -X GET http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
   -H "Authorization: Bearer <token>"
 ```
 
 ## WebSocket updates
 
-Task events are published to the Redis channel `task-updates` and broadcast to `/topic/project.{projectId}`. Events carry an `eventId`, `occurredAt` and a snapshot of the task (`title`, `description`, `assignedTo`, `status`), so clients can update from the event instead of refetching. Events are not stored anywhere; refetch on reconnect if you may have missed one.
+Task events are published to the Redis channel `task-updates` and broadcast to both `/topic/project.{projectId}` and `/topic/workspace.{workspaceId}`. Events carry an `eventId`, `occurredAt` and a snapshot of the task (`title`, `description`, `assignedTo`, `status`, `priority`, `position`, `workspaceId`), so clients can update from the event instead of refetching. Subscriptions are authorized from the Redis ACL cache written by task-service (with a bounded HTTP fallback), and sessions are force-disconnected when a user is removed from a workspace or the workspace is suspended. Events are not stored anywhere yet; refetch on reconnect if you may have missed one. Workspace membership/status events are forwarded on `/topic/workspace.{workspaceId}`.
 
 A browser tester is served by the notification service at `http://localhost:8083/websocket-tester.html`. It still needs an origin listed in `WS_ALLOWED_ORIGINS` (the default does), so paste a JWT and a project ID, connect, then trigger a task change. Opening a saved copy from disk is rejected by the origin check.
+
+## What changed in workspaces and two-plane RBAC (unreleased)
+
+- Two-plane authorization: PaaS `platformRole` (`USER`/`PLATFORM_SUPPORT`/`PLATFORM_ADMIN`) enforced at the gateway and in user-service `/admin/**` (every mutation audit-logged), plus workspace → project → task tenant roles under `/workspaces/{workspaceId}/...` with 404 tenant isolation.
+- Workspaces with members and hashed, expiring, max-use invites; workspace membership changes are published post-commit to Redis `workspace-events` and synced into task-service's projection (bounded HTTP fallback on cache miss).
+- Tenant-scoped projects/tasks with visibility, priorities, Kanban positions, SQL summary analytics, exact-key Redis task/ACL caches, and internal access endpoints for STOMP authorization.
+- STOMP subscriptions to project/workspace topics are ACL-gated with forced disconnect on member removal or workspace suspension.
+- First platform operator must be bootstrapped out-of-band (there is no seed endpoint): register a user, then `UPDATE users SET platform_role = 'PLATFORM_ADMIN' WHERE email = '...';` against `users_db`, and log in again to receive the claim.
 
 ## What changed in 1.2.0
 
@@ -103,7 +116,8 @@ Version 1.1.0 introduced the security hardening: required JWT secret, task-servi
 
 ## Known limitations
 
-- User-service permits all requests at the Spring Security layer. It binds to localhost by default and only trusts `X-Forwarded-For` from configured proxies, but it has no protected endpoints of its own yet.
+- Locked accounts are rejected at login and re-checked per request in user-service, but already-issued tokens remain valid in task-service/notification-service until expiry (the gateway is stateless by design); suspension/removal propagate asynchronously via Redis pub/sub, so there is a brief eventual-consistency window.
+- Pre-workspace projects (`workspace_id IS NULL`) are intentionally inaccessible (404) until an operator backfills their workspace.
 - Access tokens live for 24 hours with no refresh, revocation, or logout.
 - Tests are unit tests only. There are no tests against PostgreSQL or Redis, and no end-to-end tests yet.
 - Real-time events are pub/sub only. Changes made while Redis or the notification service is down are missed.
