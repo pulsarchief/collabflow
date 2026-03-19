@@ -2,7 +2,7 @@
 
 Collabflow is a multi-tenant task-management API built as a set of Spring Boot microservices. It covers workspaces with two-plane RBAC (PaaS platform roles plus workspace/project memberships), projects and assigned tasks, JWT authentication, Redis caching, and real-time task updates over STOMP WebSockets.
 
-Version: 1.3.0
+Version: 2.0.0
 
 ## Architecture
 
@@ -86,8 +86,9 @@ Task events are published to the Redis channel `task-updates` and broadcast to b
 
 A browser tester is served by the notification service at `http://localhost:8083/websocket-tester.html`. It still needs an origin listed in `WS_ALLOWED_ORIGINS` (the default does), so paste a JWT and a project ID, connect, then trigger a task change. Opening a saved copy from disk is rejected by the origin check.
 
-## What changed in workspaces and two-plane RBAC (unreleased)
+## What changed in 2.0.0
 
+- Containerised deployment and Flyway-owned schemas: every service has a multi-stage Dockerfile, `docker compose up --build` starts the full stack, schemas are applied by versioned migrations (`V1` baselines, `V2` tenancy) with Hibernate in `validate` mode, and packaged jars are produced by binding `spring-boot:repackage`.
 - Two-plane authorization: PaaS `platformRole` (`USER`/`PLATFORM_SUPPORT`/`PLATFORM_ADMIN`) enforced at the gateway and in user-service `/admin/**` (every mutation audit-logged), plus workspace → project → task tenant roles under `/workspaces/{workspaceId}/...` with 404 tenant isolation.
 - Workspaces with members and hashed, expiring, max-use invites; workspace membership changes are published post-commit to Redis `workspace-events` and synced into task-service's projection (bounded HTTP fallback on cache miss).
 - Tenant-scoped projects/tasks with visibility, priorities, Kanban positions, SQL summary analytics, exact-key Redis task/ACL caches, and internal access endpoints for STOMP authorization.
