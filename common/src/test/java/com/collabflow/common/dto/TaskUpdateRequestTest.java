@@ -29,7 +29,7 @@ class TaskUpdateRequestTest {
     @Test
     void missingTitleIsAllowedForPartialUpdates() {
         TaskUpdateRequest req = new TaskUpdateRequest();
-        req.setStatus("IN_PROGRESS");
+        req.setStatus(com.collabflow.common.enums.TaskStatus.IN_PROGRESS);
 
         assertTrue(validator.validate(req).isEmpty());
     }

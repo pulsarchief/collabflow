@@ -18,7 +18,9 @@ import org.springframework.web.server.ResponseStatusException;
 import com.collabflow.common.dto.AuthResponse;
 import com.collabflow.common.dto.LoginRequest;
 import com.collabflow.common.dto.RegisterRequest;
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.exception.ConflictException;
+import com.collabflow.common.exception.ForbiddenException;
 import com.collabflow.user.model.User;
 import com.collabflow.user.repo.UserRepository;
 import com.collabflow.user.security.JwtUtil;
@@ -65,6 +67,8 @@ public class AuthController {
         user.setEmail(email);
         user.setName(req.getName().trim());
         user.setPasswordHash(encoder.encode(req.getPassword()));
+        user.setPlatformRole(PlatformRole.USER);
+        user.setLocked(false);
 
         try {
             userRepository.save(user);
@@ -91,16 +95,21 @@ public class AuthController {
             rateLimiter.recordFailure(key);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");
         }
+        if (user.isLocked()) {
+            throw new ForbiddenException("Account is locked");
+        }
 
         return ResponseEntity.ok(authResponse(user));
     }
 
     private AuthResponse authResponse(User user) {
+        PlatformRole role = user.getPlatformRole() == null ? PlatformRole.USER : user.getPlatformRole();
         AuthResponse res = new AuthResponse();
         res.setEmail(user.getEmail());
         res.setName(user.getName());
         res.setUserId(user.getId().toString());
-        res.setToken(jwtUtil.generateToken(user.getId().toString(), user.getEmail()));
+        res.setPlatformRole(role);
+        res.setToken(jwtUtil.generateToken(user.getId().toString(), user.getEmail(), role));
         return res;
     }
 

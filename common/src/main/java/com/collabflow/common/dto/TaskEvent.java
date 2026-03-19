@@ -16,10 +16,14 @@ public class TaskEvent {
     private String type;
     private String taskId;
     private String projectId;
+    private String workspaceId;
+    private Long sequenceNumber;
     private Instant occurredAt;
     private String title;
     private String description;
     private String assignedTo;
     private String status;
+    private String priority;
+    private Long position;
     private String updatedBy;
 }

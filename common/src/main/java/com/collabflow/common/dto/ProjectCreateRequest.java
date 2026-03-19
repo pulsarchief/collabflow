@@ -1,5 +1,7 @@
 package com.collabflow.common.dto;
 
+import com.collabflow.common.enums.ProjectVisibility;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -13,4 +15,6 @@ public class ProjectCreateRequest {
 
     @Size(max = 1000, message = "description must be at most 1000 characters")
     private String description;
+
+    private ProjectVisibility visibility;
 }

@@ -4,3 +4,7 @@ server:
 spring:
   datasource:
     url: jdbc:postgresql://postgres-users:5432/users_db?options=-c%20TimeZone=Asia/Kolkata
+  data:
+    redis:
+      host: redis
+      port: 6379

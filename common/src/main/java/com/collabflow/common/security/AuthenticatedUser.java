@@ -2,5 +2,11 @@ package com.collabflow.common.security;
 
 import java.util.UUID;
 
-public record AuthenticatedUser(UUID userId, String email) {
+import com.collabflow.common.enums.PlatformRole;
+
+public record AuthenticatedUser(UUID userId, String email, PlatformRole platformRole) {
+
+    public AuthenticatedUser(UUID userId, String email) {
+        this(userId, email, PlatformRole.USER);
+    }
 }

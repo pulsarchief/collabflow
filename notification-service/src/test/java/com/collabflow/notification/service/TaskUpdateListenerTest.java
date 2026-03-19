@@ -23,8 +23,10 @@ class TaskUpdateListenerTest {
 
     private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final SessionRegistry sessionRegistry = mock(SessionRegistry.class);
 
-    private final TaskUpdateListener listener = new TaskUpdateListener(messagingTemplate, objectMapper);
+    private final TaskUpdateListener listener = new TaskUpdateListener(
+            messagingTemplate, objectMapper, sessionRegistry);
 
     private String destination;
 
@@ -59,6 +61,20 @@ class TaskUpdateListenerTest {
         assertEquals("evt-1", event.getEventId());
         assertEquals("Task", event.getTitle());
         assertEquals("IN_PROGRESS", event.getStatus());
+    }
+
+    @Test
+    void forwardsToWorkspaceTopicWhenWorkspaceIdPresent() {
+        String projectId = destination.substring("/topic/project.".length());
+        String workspaceId = UUID.randomUUID().toString();
+        String json = "{\"type\":\"CREATED\",\"taskId\":\"t-1\",\"projectId\":\"" + projectId + "\","
+                + "\"workspaceId\":\"" + workspaceId + "\",\"status\":\"BACKLOG\",\"updatedBy\":\"u-1\"}";
+
+        listener.onMessage(messageWithBody(json), new byte[0]);
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(messagingTemplate).convertAndSend(eq("/topic/workspace." + workspaceId), captor.capture());
+        verify(sessionRegistry).recordProjectWorkspace(projectId, workspaceId);
     }
 
     @Test

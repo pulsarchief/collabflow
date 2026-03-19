@@ -8,12 +8,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 
 import com.collabflow.common.dto.ErrorResponse;
+import com.collabflow.common.enums.PlatformRole;
+import com.collabflow.common.security.AuthenticatedUser;
 import com.collabflow.common.security.JwtVerifier;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,35 +53,70 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> {
             String path = exchange.getRequest().getPath().value();
-            if (path.startsWith("/auth/")) {
+            HttpMethod method = exchange.getRequest().getMethod();
+
+            if (isPublicAuthEndpoint(method, path)) {
                 return chain.filter(exchange);
             }
 
             String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
             if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
-                return unauthorized(exchange);
+                return writeError(exchange, HttpStatus.UNAUTHORIZED, "401 UNAUTHORIZED", "Invalid or expired token");
             }
 
             String token = authHeader.substring(BEARER_PREFIX.length());
+            AuthenticatedUser user;
             try {
-                verifier.verify(token);
-                return chain.filter(exchange);
+                user = verifier.verify(token);
             } catch (Exception e) {
                 log.warn("Rejected request with an invalid JWT on {}", path, e);
-                return unauthorized(exchange);
+                return writeError(exchange, HttpStatus.UNAUTHORIZED, "401 UNAUTHORIZED", "Invalid or expired token");
             }
+
+            PlatformRole role = user.platformRole() == null ? PlatformRole.USER : user.platformRole();
+            if (isForbidden(method, path, role)) {
+                return writeError(exchange, HttpStatus.FORBIDDEN, "403 FORBIDDEN", "Forbidden");
+            }
+
+            var mutatedRequest = exchange.getRequest().mutate()
+                    .headers(headers -> {
+                        headers.remove("X-User-Id");
+                        headers.remove("X-Platform-Role");
+                    })
+                    .build();
+            ServerWebExchange mutatedExchange = exchange.mutate().request(mutatedRequest).build();
+            return chain.filter(mutatedExchange);
         };
     }
 
-    private Mono<Void> unauthorized(ServerWebExchange exchange) {
-        exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+    private boolean isPublicAuthEndpoint(HttpMethod method, String path) {
+        return method == HttpMethod.POST && (path.equals("/auth/register") || path.equals("/auth/login"));
+    }
+
+    private boolean isForbidden(HttpMethod method, String path, PlatformRole role) {
+        boolean readOnly = method == HttpMethod.GET || method == HttpMethod.HEAD;
+        if (path.equals("/admin") || path.startsWith("/admin/")) {
+            if (role == PlatformRole.USER) {
+                return true;
+            }
+            return role == PlatformRole.PLATFORM_SUPPORT && !readOnly;
+        }
+        if (path.equals("/workspaces") || path.startsWith("/workspaces/")
+                || path.equals("/invites") || path.startsWith("/invites/")) {
+            return role == PlatformRole.PLATFORM_SUPPORT && !readOnly;
+        }
+        return false;
+    }
+
+    private Mono<Void> writeError(ServerWebExchange exchange, HttpStatus status, String error, String message) {
+        exchange.getResponse().setStatusCode(status);
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
         ErrorResponse body = ErrorResponse.builder()
                 .timestamp(Instant.now().toString())
-                .status(HttpStatus.UNAUTHORIZED.value())
-                .error("401 UNAUTHORIZED")
-                .message("Invalid or expired token")
+                .status(status.value())
+                .error(error)
+                .message(message)
                 .path(exchange.getRequest().getPath().value())
                 .build();
         try {

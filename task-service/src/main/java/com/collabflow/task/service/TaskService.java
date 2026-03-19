@@ -4,26 +4,22 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import com.collabflow.common.dto.ProjectCreateRequest;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
-import com.collabflow.common.exception.BadRequestException;
+import com.collabflow.common.enums.ProjectRole;
+import com.collabflow.common.enums.TaskPriority;
+import com.collabflow.common.enums.TaskStatus;
+import com.collabflow.common.exception.ConflictException;
+import com.collabflow.common.exception.ForbiddenException;
 import com.collabflow.common.exception.ResourceNotFoundException;
 import com.collabflow.common.messaging.TaskEvents;
-import com.collabflow.common.util.UuidParser;
-import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
-import com.collabflow.task.repo.ProjectRepository;
 import com.collabflow.task.repo.TaskRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -33,120 +29,179 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class TaskService {
 
-    private static final String CACHE_TASKS = "projectTasks";
-    private static final String STATUS_BACKLOG = "BACKLOG";
-
-    private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final ProjectAccessService projectAccessService;
+    private final TaskRedisCacheService cacheService;
     private final ApplicationEventPublisher eventPublisher;
 
+    public List<TaskResponse> listTasks(UUID workspaceId, UUID projectId, UUID userId, String token,
+            TaskStatus statusFilter, UUID assignedToFilter, TaskPriority priorityFilter) {
+        var access = projectAccessService.resolveProject(workspaceId, projectId, userId, token);
+        ProjectAccessService.requireProjectRole(access, ProjectRole.PROJECT_VIEWER);
+
+        List<TaskResponse> tasks = cacheService.getTasks(workspaceId, projectId)
+                .orElseGet(() -> {
+                    List<TaskResponse> loaded = taskRepository
+                            .findByProjectIdAndWorkspaceIdOrderByStatusAscPositionAsc(projectId, workspaceId)
+                            .stream().map(this::toResponse).toList();
+                    cacheService.putTasks(workspaceId, projectId, loaded);
+                    return loaded;
+                });
+        return tasks.stream()
+                .filter(t -> statusFilter == null || t.getStatus() == statusFilter)
+                .filter(t -> assignedToFilter == null || assignedToFilter.equals(t.getAssignedTo()))
+                .filter(t -> priorityFilter == null || t.getPriority() == priorityFilter)
+                .toList();
+    }
+
+    public TaskResponse getTask(UUID workspaceId, UUID projectId, UUID taskId, UUID userId, String token) {
+        var access = projectAccessService.resolveProject(workspaceId, projectId, userId, token);
+        ProjectAccessService.requireProjectRole(access, ProjectRole.PROJECT_VIEWER);
+        Task task = requireTask(workspaceId, projectId, taskId);
+        return toResponse(task);
+    }
+
     @Transactional
-    public Project createProject(ProjectCreateRequest req, UUID ownerId) {
-        Project project = new Project();
-        project.setName(req.getName());
-        project.setDescription(req.getDescription());
-        project.setOwnerId(ownerId);
-        return projectRepository.save(project);
-    }
-
-    public Project getProject(UUID id) {
-        return projectRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
-    }
-
-    public Project getProject(UUID projectId, UUID userId) {
-        Project project = getProject(projectId);
-        if (!project.getOwnerId().equals(userId)) {
-            throw new ResourceNotFoundException("Project not found");
+    public TaskResponse createTask(UUID workspaceId, UUID projectId, UUID userId, String token,
+            TaskCreateRequest req) {
+        var access = projectAccessService.resolveProject(workspaceId, projectId, userId, token);
+        ProjectAccessService.requireProjectRole(access, ProjectRole.PROJECT_CONTRIBUTOR);
+        if (req.getAssignedTo() != null) {
+            projectAccessService.validateAssignee(access, req.getAssignedTo(), token);
         }
-        return project;
-    }
-
-    @Cacheable(cacheNames = CACHE_TASKS, key = "#projectId")
-    public List<TaskResponse> getTasksForProject(UUID projectId) {
-        Project project = getProject(projectId);
-        return taskRepository.findByProject(project).stream().map(this::toResponse).toList();
-    }
-
-    @Transactional
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.projectId")
-    public TaskResponse createTask(TaskCreateRequest req, UUID updatedByUserId) {
-        Project project = getProject(req.getProjectId(), updatedByUserId);
-
+        Instant now = Instant.now();
         Task task = new Task();
-        task.setProject(project);
+        task.setProject(access.project());
+        task.setWorkspaceId(workspaceId);
         task.setTitle(req.getTitle());
         task.setDescription(req.getDescription());
-        task.setStatus(STATUS_BACKLOG);
-        task.setUpdatedAt(Instant.now());
-
-        if (req.getAssignedTo() != null && !req.getAssignedTo().isBlank()) {
-            task.setAssignedTo(UuidParser.parse(req.getAssignedTo(), "assignedTo"));
+        task.setStatus(TaskStatus.BACKLOG);
+        task.setPriority(req.getPriority() == null ? TaskPriority.MEDIUM : req.getPriority());
+        task.setAssignedTo(req.getAssignedTo());
+        task.setCreatedBy(userId);
+        task.setCreatedAt(now);
+        task.setUpdatedAt(now);
+        if (req.getPosition() != null) {
+            List<Task> column = taskRepository.findByProjectIdAndWorkspaceIdAndStatusOrderByPositionAsc(
+                    projectId, workspaceId, TaskStatus.BACKLOG);
+            task.setPosition(KanbanPositionService.resolvePosition(column, req.getPosition(), task));
+        } else {
+            task.setPosition(taskRepository.findMaxPosition(projectId, workspaceId, TaskStatus.BACKLOG)
+                    + KanbanPositionService.STEP);
         }
-
         Task saved = taskRepository.save(task);
-        publishTaskEvent(TaskEvents.TYPE_CREATED, saved, updatedByUserId);
+        cacheService.evictTaskCaches(workspaceId, projectId);
+        publishTaskEvent(TaskEvents.TYPE_CREATED, saved, userId);
         return toResponse(saved);
     }
 
     @Transactional
-    @CacheEvict(cacheNames = CACHE_TASKS, key = "#result.projectId")
-    public TaskResponse updateTask(UUID taskId, UUID projectId, TaskUpdateRequest req, UUID updatedByUserId) {
-        Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
+    public TaskResponse updateTask(UUID workspaceId, UUID projectId, UUID taskId, UUID userId, String token,
+            TaskUpdateRequest req) {
+        var access = projectAccessService.resolveProject(workspaceId, projectId, userId, token);
+        ProjectAccessService.requireProjectRole(access, ProjectRole.PROJECT_CONTRIBUTOR);
+        Task task = requireTask(workspaceId, projectId, taskId);
 
-        UUID taskProjectId = task.getProject().getId();
-        if (!taskProjectId.equals(projectId)) {
-            throw new BadRequestException("projectId does not match the task's project");
+        if (req.getVersion() != null && req.getVersion() != task.getVersion()) {
+            throw new ConflictException("Task was modified by another user");
         }
-
-        Project project = getProject(taskProjectId);
-        boolean isOwner = project.getOwnerId().equals(updatedByUserId);
-        boolean isAssignee = task.getAssignedTo() != null && task.getAssignedTo().equals(updatedByUserId);
-        if (!isOwner && !isAssignee) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to update this task");
+        boolean trio = access.effectiveRole() == ProjectRole.PROJECT_OWNER
+                || userId.equals(task.getCreatedBy())
+                || userId.equals(task.getAssignedTo());
+        if (req.getPriority() != null && req.getPriority() != task.getPriority() && !trio) {
+            throw new ForbiddenException("Not authorized to change task priority");
         }
-
+        if (req.getAssignedTo() != null && !req.getAssignedTo().equals(task.getAssignedTo())) {
+            if (!trio) {
+                throw new ForbiddenException("Not authorized to reassign task");
+            }
+            projectAccessService.validateAssignee(access, req.getAssignedTo(), token);
+            task.setAssignedTo(req.getAssignedTo());
+        }
         if (req.getTitle() != null) {
             task.setTitle(req.getTitle());
         }
         if (req.getDescription() != null) {
             task.setDescription(req.getDescription());
         }
-        if (req.getStatus() != null) {
-            task.setStatus(req.getStatus());
+        if (req.getPriority() != null) {
+            task.setPriority(req.getPriority());
+        }
+
+        TaskStatus newStatus = req.getStatus() == null ? task.getStatus() : req.getStatus();
+        if (req.getPosition() != null || newStatus != task.getStatus()) {
+            List<Task> column = taskRepository
+                    .findByProjectIdAndWorkspaceIdAndStatusOrderByPositionAsc(projectId, workspaceId, newStatus)
+                    .stream().filter(t -> !t.getId().equals(task.getId())).toList();
+            task.setPosition(KanbanPositionService.resolvePosition(column, req.getPosition(), task));
+            task.setStatus(newStatus);
         }
         task.setUpdatedAt(Instant.now());
-
         Task saved = taskRepository.save(task);
-        publishTaskEvent(TaskEvents.TYPE_UPDATED, saved, updatedByUserId);
+        cacheService.evictTaskCaches(workspaceId, projectId);
+        publishTaskEvent(TaskEvents.TYPE_UPDATED, saved, userId);
         return toResponse(saved);
     }
 
-    private void publishTaskEvent(String type, Task task, UUID updatedByUserId) {
-        eventPublisher.publishEvent(TaskEvent.builder()
+    @Transactional
+    public void deleteTask(UUID workspaceId, UUID projectId, UUID taskId, UUID userId, String token) {
+        var access = projectAccessService.resolveProject(workspaceId, projectId, userId, token);
+        Task task = requireTask(workspaceId, projectId, taskId);
+        boolean trio = access.effectiveRole() == ProjectRole.PROJECT_OWNER
+                || userId.equals(task.getCreatedBy())
+                || userId.equals(task.getAssignedTo());
+        if (!trio) {
+            throw new ForbiddenException("Not authorized to delete this task");
+        }
+        TaskEvent event = buildEvent(TaskEvents.TYPE_DELETED, task, userId);
+        taskRepository.delete(task);
+        cacheService.evictTaskCaches(workspaceId, projectId);
+        eventPublisher.publishEvent(event);
+    }
+
+    private Task requireTask(UUID workspaceId, UUID projectId, UUID taskId) {
+        return taskRepository.findByIdAndProjectIdAndWorkspaceId(taskId, projectId, workspaceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
+    }
+
+    private void publishTaskEvent(String type, Task task, UUID userId) {
+        eventPublisher.publishEvent(buildEvent(type, task, userId));
+    }
+
+    private TaskEvent buildEvent(String type, Task task, UUID userId) {
+        return TaskEvent.builder()
                 .eventId(UUID.randomUUID().toString())
                 .type(type)
                 .taskId(task.getId().toString())
                 .projectId(task.getProject().getId().toString())
+                .workspaceId(task.getWorkspaceId() == null ? null : task.getWorkspaceId().toString())
+                .sequenceNumber(null)
                 .occurredAt(task.getUpdatedAt())
                 .title(task.getTitle())
                 .description(task.getDescription())
-                .assignedTo(task.getAssignedTo() != null ? task.getAssignedTo().toString() : null)
-                .status(task.getStatus())
-                .updatedBy(updatedByUserId.toString())
-                .build());
+                .assignedTo(task.getAssignedTo() == null ? null : task.getAssignedTo().toString())
+                .status(task.getStatus() == null ? null : task.getStatus().name())
+                .priority(task.getPriority() == null ? null : task.getPriority().name())
+                .position(task.getPosition())
+                .updatedBy(userId.toString())
+                .build();
     }
 
     private TaskResponse toResponse(Task task) {
         return TaskResponse.builder()
                 .id(task.getId())
                 .projectId(task.getProject().getId())
+                .workspaceId(task.getWorkspaceId())
                 .assignedTo(task.getAssignedTo())
                 .title(task.getTitle())
                 .description(task.getDescription())
                 .status(task.getStatus())
+                .priority(task.getPriority())
+                .position(task.getPosition())
+                .createdBy(task.getCreatedBy())
+                .createdAt(task.getCreatedAt())
                 .updatedAt(task.getUpdatedAt())
+                .version(task.getVersion())
                 .build();
     }
 }

@@ -2,8 +2,12 @@ package com.collabflow.user.model;
 
 import java.util.UUID;
 
+import com.collabflow.common.enums.PlatformRole;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -27,4 +31,11 @@ public class User {
 
     @Column(nullable = false)
     private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private PlatformRole platformRole = PlatformRole.USER;
+
+    @Column(nullable = false)
+    private boolean locked = false;
 }

@@ -4,17 +4,19 @@ spring:
       server:
         webflux:
           routes:
-            - id: user-service
-              uri: http://user-service:8081
+            - id: task-service-tenant
+              order: -20
+              uri: http://task-service:8082
               predicates:
-                - Path=/auth/**, /users/**
+                - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
               filters:
                 - JwtAuth
 
-            - id: task-service
-              uri: http://task-service:8082
+            - id: user-service
+              order: -10
+              uri: http://user-service:8081
               predicates:
-                - Path=/tasks/**, /projects/**
+                - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
               filters:
                 - JwtAuth
 

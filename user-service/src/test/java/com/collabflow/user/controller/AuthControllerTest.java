@@ -24,7 +24,9 @@ import org.springframework.web.server.ResponseStatusException;
 import com.collabflow.common.dto.AuthResponse;
 import com.collabflow.common.dto.LoginRequest;
 import com.collabflow.common.dto.RegisterRequest;
+import com.collabflow.common.enums.PlatformRole;
 import com.collabflow.common.exception.ConflictException;
+import com.collabflow.common.exception.ForbiddenException;
 import com.collabflow.user.model.User;
 import com.collabflow.user.repo.UserRepository;
 import com.collabflow.user.security.JwtUtil;
@@ -60,7 +62,7 @@ class AuthControllerTest {
             saved.setId(UUID.randomUUID());
             return saved;
         });
-        when(jwtUtil.generateToken(any(), eq("alice@example.com"))).thenReturn("token-1");
+        when(jwtUtil.generateToken(any(), eq("alice@example.com"), any())).thenReturn("token-1");
 
         AuthResponse body = controller.register(req, request).getBody();
 
@@ -128,12 +130,33 @@ class AuthControllerTest {
 
         when(userRepository.findByEmailIgnoreCase("alice@example.com")).thenReturn(Optional.of(user));
         when(encoder.matches("password123", "hash")).thenReturn(true);
-        when(jwtUtil.generateToken(user.getId().toString(), "alice@example.com")).thenReturn("token-2");
+        when(jwtUtil.generateToken(user.getId().toString(), "alice@example.com", PlatformRole.USER))
+                .thenReturn("token-2");
 
         AuthResponse body = controller.login(req, request).getBody();
 
         assertEquals("token-2", body.getToken());
         assertEquals(user.getId().toString(), body.getUserId());
+    }
+
+    @Test
+    void loginRejectsLockedAccountAfterPasswordMatch() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        user.setEmail("alice@example.com");
+        user.setPasswordHash("hash");
+        user.setLocked(true);
+
+        LoginRequest req = new LoginRequest();
+        req.setEmail("alice@example.com");
+        req.setPassword("password123");
+
+        when(userRepository.findByEmailIgnoreCase("alice@example.com")).thenReturn(Optional.of(user));
+        when(encoder.matches("password123", "hash")).thenReturn(true);
+
+        assertThrows(ForbiddenException.class, () -> controller.login(req, request));
+        verify(jwtUtil, never()).generateToken(any(), any(), any());
+        verify(rateLimiter, never()).recordFailure(any());
     }
 
     @Test
@@ -148,7 +171,7 @@ class AuthControllerTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> controller.login(req, request));
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
-        verify(jwtUtil, never()).generateToken(any(), any());
+        verify(jwtUtil, never()).generateToken(any(), any(), any());
     }
 
     @Test
@@ -166,7 +189,7 @@ class AuthControllerTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> controller.login(req, request));
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
-        verify(jwtUtil, never()).generateToken(any(), any());
+        verify(jwtUtil, never()).generateToken(any(), any(), any());
     }
 
     @Test

@@ -22,17 +22,19 @@ spring:
                         connect-timeout: 5000
                         response-timeout: 30s
                     routes:
-                        - id: user-service
-                          uri: ${USER_SERVICE_URL:http://localhost:8081}
+                        - id: task-service-tenant
+                          order: -20
+                          uri: ${TASK_SERVICE_URL:http://localhost:8082}
                           predicates:
-                              - Path=/auth/**, /users/**
+                              - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
                           filters:
                               - JwtAuth
 
-                        - id: task-service
-                          uri: ${TASK_SERVICE_URL:http://localhost:8082}
+                        - id: user-service
+                          order: -10
+                          uri: ${USER_SERVICE_URL:http://localhost:8081}
                           predicates:
-                              - Path=/tasks/**, /projects/**
+                              - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
                           filters:
                               - JwtAuth
 
