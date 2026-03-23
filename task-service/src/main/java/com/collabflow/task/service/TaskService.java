@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,8 +18,12 @@ import com.collabflow.common.exception.ConflictException;
 import com.collabflow.common.exception.ForbiddenException;
 import com.collabflow.common.exception.ResourceNotFoundException;
 import com.collabflow.common.messaging.TaskEvents;
+import com.collabflow.task.model.OutboxEvent;
 import com.collabflow.task.model.Task;
+import com.collabflow.task.repo.OutboxEventRepository;
 import com.collabflow.task.repo.TaskRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -32,7 +35,9 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final ProjectAccessService projectAccessService;
     private final TaskRedisCacheService cacheService;
-    private final ApplicationEventPublisher eventPublisher;
+    private final ProjectEventSequenceAllocator sequenceAllocator;
+    private final OutboxEventRepository outboxRepository;
+    private final ObjectMapper objectMapper;
 
     public List<TaskResponse> listTasks(UUID workspaceId, UUID projectId, UUID userId, String token,
             TaskStatus statusFilter, UUID assignedToFilter, TaskPriority priorityFilter) {
@@ -69,6 +74,7 @@ public class TaskService {
         if (req.getAssignedTo() != null) {
             projectAccessService.validateAssignee(access, req.getAssignedTo(), token);
         }
+        long sequence = allocateSequence(workspaceId, projectId);
         Instant now = Instant.now();
         Task task = new Task();
         task.setProject(access.project());
@@ -90,8 +96,8 @@ public class TaskService {
                     + KanbanPositionService.STEP);
         }
         Task saved = taskRepository.save(task);
+        appendOutbox(sequence, TaskEvents.TYPE_CREATED, saved, userId);
         cacheService.evictTaskCaches(workspaceId, projectId);
-        publishTaskEvent(TaskEvents.TYPE_CREATED, saved, userId);
         return toResponse(saved);
     }
 
@@ -116,6 +122,9 @@ public class TaskService {
                 throw new ForbiddenException("Not authorized to reassign task");
             }
             projectAccessService.validateAssignee(access, req.getAssignedTo(), token);
+        }
+        long sequence = allocateSequence(workspaceId, projectId);
+        if (req.getAssignedTo() != null) {
             task.setAssignedTo(req.getAssignedTo());
         }
         if (req.getTitle() != null) {
@@ -138,8 +147,8 @@ public class TaskService {
         }
         task.setUpdatedAt(Instant.now());
         Task saved = taskRepository.save(task);
+        appendOutbox(sequence, TaskEvents.TYPE_UPDATED, saved, userId);
         cacheService.evictTaskCaches(workspaceId, projectId);
-        publishTaskEvent(TaskEvents.TYPE_UPDATED, saved, userId);
         return toResponse(saved);
     }
 
@@ -153,10 +162,11 @@ public class TaskService {
         if (!trio) {
             throw new ForbiddenException("Not authorized to delete this task");
         }
-        TaskEvent event = buildEvent(TaskEvents.TYPE_DELETED, task, userId);
+        long sequence = allocateSequence(workspaceId, projectId);
+        TaskEvent event = buildEvent(TaskEvents.TYPE_DELETED, task, userId, sequence);
         taskRepository.delete(task);
+        appendOutboxEvent(sequence, event);
         cacheService.evictTaskCaches(workspaceId, projectId);
-        eventPublisher.publishEvent(event);
     }
 
     private Task requireTask(UUID workspaceId, UUID projectId, UUID taskId) {
@@ -164,18 +174,40 @@ public class TaskService {
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found"));
     }
 
-    private void publishTaskEvent(String type, Task task, UUID userId) {
-        eventPublisher.publishEvent(buildEvent(type, task, userId));
+    private long allocateSequence(UUID workspaceId, UUID projectId) {
+        return sequenceAllocator.allocate(workspaceId, projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
     }
 
-    private TaskEvent buildEvent(String type, Task task, UUID userId) {
+    private void appendOutbox(long sequence, String type, Task task, UUID userId) {
+        appendOutboxEvent(sequence, buildEvent(type, task, userId, sequence));
+    }
+
+    private void appendOutboxEvent(long sequence, TaskEvent event) {
+        String payload;
+        try {
+            payload = objectMapper.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize task event", e);
+        }
+        OutboxEvent outbox = new OutboxEvent();
+        outbox.setWorkspaceId(UUID.fromString(event.getWorkspaceId()));
+        outbox.setProjectId(UUID.fromString(event.getProjectId()));
+        outbox.setSequenceNumber(sequence);
+        outbox.setEventType(event.getType());
+        outbox.setPayload(payload);
+        outbox.setCreatedAt(Instant.now());
+        outboxRepository.save(outbox);
+    }
+
+    private TaskEvent buildEvent(String type, Task task, UUID userId, long sequenceNumber) {
         return TaskEvent.builder()
                 .eventId(UUID.randomUUID().toString())
                 .type(type)
                 .taskId(task.getId().toString())
                 .projectId(task.getProject().getId().toString())
                 .workspaceId(task.getWorkspaceId() == null ? null : task.getWorkspaceId().toString())
-                .sequenceNumber(null)
+                .sequenceNumber(sequenceNumber)
                 .occurredAt(task.getUpdatedAt())
                 .title(task.getTitle())
                 .description(task.getDescription())
