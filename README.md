@@ -82,7 +82,7 @@ curl -X GET http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID
 
 ## WebSocket updates
 
-Task events are published to the Redis channel `task-updates` and broadcast to both `/topic/project.{projectId}` and `/topic/workspace.{workspaceId}`. Events carry an `eventId`, `occurredAt` and a snapshot of the task (`title`, `description`, `assignedTo`, `status`, `priority`, `position`, `workspaceId`), so clients can update from the event instead of refetching. Subscriptions are authorized from the Redis ACL cache written by task-service (with a bounded HTTP fallback), and sessions are force-disconnected when a user is removed from a workspace or the workspace is suspended. Events are not stored anywhere yet; refetch on reconnect if you may have missed one. Workspace membership/status events are forwarded on `/topic/workspace.{workspaceId}`.
+Task events are written transactionally to the `outbox_events` table in the same database transaction as the task change, with a monotonic per-project `sequenceNumber`, and published to the Redis channel `task-updates` by a `SKIP LOCKED` poller (at-least-once; clients dedupe by sequence number). They are broadcast to both `/topic/project.{projectId}` and `/topic/workspace.{workspaceId}`. Events carry an `eventId`, `occurredAt` and a snapshot of the task (`title`, `description`, `assignedTo`, `status`, `priority`, `position`, `workspaceId`), so clients can update from the event instead of refetching. Subscriptions are authorized from the Redis ACL cache written by task-service (with a bounded HTTP fallback), and sessions are force-disconnected when a user is removed from a workspace or the workspace is suspended. Workspace membership/status events are forwarded on `/topic/workspace.{workspaceId}`. Missed events can be caught up via `GET /workspaces/{workspaceId}/projects/{projectId}/events?afterSeq={seq}` (max 200 per page, with `latestSeq`/`hasMore`); if the requested position has rotated out of the 7-day retention window the endpoint returns `410 Gone` and clients should reload the board.
 
 A browser tester is served by the notification service at `http://localhost:8083/websocket-tester.html`. It still needs an origin listed in `WS_ALLOWED_ORIGINS` (the default does), so paste a JWT and a project ID, connect, then trigger a task change. Opening a saved copy from disk is rejected by the origin check.
 
@@ -121,7 +121,7 @@ Version 1.1.0 introduced the security hardening: required JWT secret, task-servi
 - Pre-workspace projects (`workspace_id IS NULL`) are intentionally inaccessible (404) until an operator backfills their workspace.
 - Access tokens live for 24 hours with no refresh, revocation, or logout.
 - Tests are unit tests only. There are no tests against PostgreSQL or Redis, and no end-to-end tests yet.
-- Real-time events are pub/sub only. Changes made while Redis or the notification service is down are missed.
+- Live WebSocket delivery is at-least-once pub/sub (clients must dedupe by `sequenceNumber`); events missed while the notification service is down are recoverable through the replay endpoint within the 7-day retention window, after which the endpoint returns 410 and a full board reload is required.
 
 ## License
 

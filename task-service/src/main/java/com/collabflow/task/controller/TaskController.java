@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.collabflow.common.dto.EventsResponse;
 import com.collabflow.common.dto.ProjectSummaryResponse;
 import com.collabflow.common.dto.TaskCreateRequest;
 import com.collabflow.common.dto.TaskResponse;
@@ -21,6 +22,7 @@ import com.collabflow.common.dto.TaskUpdateRequest;
 import com.collabflow.common.enums.TaskPriority;
 import com.collabflow.common.enums.TaskStatus;
 import com.collabflow.common.web.security.AuthContext;
+import com.collabflow.task.service.ProjectEventReplayService;
 import com.collabflow.task.service.ProjectSummaryService;
 import com.collabflow.task.service.TaskService;
 
@@ -34,6 +36,7 @@ public class TaskController {
 
     private final TaskService taskService;
     private final ProjectSummaryService summaryService;
+    private final ProjectEventReplayService eventReplayService;
 
     @GetMapping("/tasks")
     public ResponseEntity<List<TaskResponse>> list(@PathVariable UUID workspaceId, @PathVariable UUID projectId,
@@ -75,6 +78,14 @@ public class TaskController {
         UUID userId = AuthContext.currentUserId();
         taskService.deleteTask(workspaceId, projectId, taskId, userId, AuthContext.currentToken());
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/events")
+    public ResponseEntity<EventsResponse> events(@PathVariable UUID workspaceId, @PathVariable UUID projectId,
+            @RequestParam(defaultValue = "0") long afterSeq) {
+        UUID userId = AuthContext.currentUserId();
+        return ResponseEntity.ok(eventReplayService.getEvents(workspaceId, projectId, userId,
+                AuthContext.currentToken(), afterSeq));
     }
 
     @GetMapping("/summary")

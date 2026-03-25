@@ -44,4 +44,7 @@ public class Project implements Serializable {
 
     @Column(nullable = false)
     private Instant createdAt;
+
+    @Column(nullable = false)
+    private long eventSequence = 0L;
 }

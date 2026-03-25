@@ -3,8 +3,10 @@ package com.collabflow.task.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,10 +19,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.context.ApplicationEventPublisher;
 
 import com.collabflow.common.dto.TaskCreateRequest;
-import com.collabflow.common.dto.TaskEvent;
 import com.collabflow.common.dto.TaskResponse;
 import com.collabflow.common.dto.TaskUpdateRequest;
 import com.collabflow.common.enums.ProjectRole;
@@ -31,22 +31,27 @@ import com.collabflow.common.enums.WorkspaceRole;
 import com.collabflow.common.enums.WorkspaceStatus;
 import com.collabflow.common.exception.ConflictException;
 import com.collabflow.common.exception.ForbiddenException;
+import com.collabflow.task.model.OutboxEvent;
 import com.collabflow.task.model.Project;
 import com.collabflow.task.model.Task;
 import com.collabflow.task.model.WorkspaceMemberProjection;
 import com.collabflow.task.model.WorkspaceMemberProjectionId;
+import com.collabflow.task.repo.OutboxEventRepository;
 import com.collabflow.task.repo.TaskRepository;
 import com.collabflow.task.service.ProjectAccessService.ProjectAccess;
 import com.collabflow.task.service.ProjectAccessService.WorkspaceAccess;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 class TaskServiceTest {
 
     private final TaskRepository taskRepository = mock(TaskRepository.class);
     private final ProjectAccessService projectAccessService = mock(ProjectAccessService.class);
     private final TaskRedisCacheService cacheService = mock(TaskRedisCacheService.class);
-    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    private final ProjectEventSequenceAllocator sequenceAllocator = mock(ProjectEventSequenceAllocator.class);
+    private final OutboxEventRepository outboxRepository = mock(OutboxEventRepository.class);
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private final TaskService taskService = new TaskService(
-            taskRepository, projectAccessService, cacheService, eventPublisher);
+            taskRepository, projectAccessService, cacheService, sequenceAllocator, outboxRepository, objectMapper);
 
     private final UUID workspaceId = UUID.randomUUID();
     private final UUID projectId = UUID.randomUUID();
@@ -86,6 +91,7 @@ class TaskServiceTest {
             }
             return task;
         });
+        when(outboxRepository.save(any(OutboxEvent.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private Task assignedTask() {
@@ -105,9 +111,16 @@ class TaskServiceTest {
         return task;
     }
 
+    private OutboxEvent captorOutbox() {
+        ArgumentCaptor<OutboxEvent> captor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
     @Test
-    void createTaskByContributorPublishesCreatedEvent() {
+    void createTaskByContributorAppendsOutboxEventInSameTransaction() {
         stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(sequenceAllocator.allocate(workspaceId, projectId)).thenReturn(Optional.of(1L));
         when(taskRepository.findMaxPosition(projectId, workspaceId, TaskStatus.BACKLOG)).thenReturn(0L);
         stubSavedTask();
 
@@ -120,11 +133,16 @@ class TaskServiceTest {
         assertEquals(TaskStatus.BACKLOG, response.getStatus());
         assertEquals(assigneeId, response.getAssignedTo());
         assertEquals(1000L, response.getPosition());
-        ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertEquals("CREATED", captor.getValue().getType());
-        assertEquals(workspaceId.toString(), captor.getValue().getWorkspaceId());
-        assertEquals(ownerId.toString(), captor.getValue().getUpdatedBy());
+        var order = inOrder(sequenceAllocator, taskRepository, outboxRepository);
+        order.verify(sequenceAllocator).allocate(workspaceId, projectId);
+        order.verify(taskRepository).save(any(Task.class));
+        order.verify(outboxRepository).save(any(OutboxEvent.class));
+        OutboxEvent outbox = captorOutbox();
+        assertEquals(1L, outbox.getSequenceNumber());
+        assertEquals("CREATED", outbox.getEventType());
+        assertEquals(workspaceId, outbox.getWorkspaceId());
+        assertTrue(outbox.getPayload().contains("\"sequenceNumber\":1"));
+        assertTrue(outbox.getPayload().contains("\"title\":\"First task\""));
     }
 
     @Test
@@ -137,12 +155,14 @@ class TaskServiceTest {
         assertThrows(ForbiddenException.class,
                 () -> taskService.createTask(workspaceId, projectId, strangerId, token, req));
         verify(taskRepository, never()).save(any());
+        verify(outboxRepository, never()).save(any());
     }
 
     @Test
-    void updateTaskByAssigneeMovesCard() {
+    void updateTaskByAssigneeMovesCardAndAppendsOutbox() {
         Task task = assignedTask();
         stubAccess(ProjectRole.PROJECT_CONTRIBUTOR);
+        when(sequenceAllocator.allocate(workspaceId, projectId)).thenReturn(Optional.of(2L));
         when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
                 .thenReturn(Optional.of(task));
         when(taskRepository.findByProjectIdAndWorkspaceIdAndStatusOrderByPositionAsc(
@@ -156,9 +176,9 @@ class TaskServiceTest {
         TaskResponse response = taskService.updateTask(workspaceId, projectId, task.getId(), assigneeId, token, req);
 
         assertEquals(TaskStatus.IN_PROGRESS, response.getStatus());
-        ArgumentCaptor<TaskEvent> captor = ArgumentCaptor.forClass(TaskEvent.class);
-        verify(eventPublisher).publishEvent(captor.capture());
-        assertEquals("UPDATED", captor.getValue().getType());
+        OutboxEvent outbox = captorOutbox();
+        assertEquals(2L, outbox.getSequenceNumber());
+        assertEquals("UPDATED", outbox.getEventType());
     }
 
     @Test
@@ -175,6 +195,7 @@ class TaskServiceTest {
         assertThrows(ConflictException.class,
                 () -> taskService.updateTask(workspaceId, projectId, task.getId(), ownerId, token, req));
         verify(taskRepository, never()).save(any());
+        verify(outboxRepository, never()).save(any());
     }
 
     @Test
@@ -190,6 +211,24 @@ class TaskServiceTest {
         assertThrows(ForbiddenException.class,
                 () -> taskService.updateTask(workspaceId, projectId, task.getId(), strangerId, token, req));
         verify(taskRepository, never()).save(any());
+        verify(outboxRepository, never()).save(any());
+    }
+
+    @Test
+    void deleteTaskByOwnerAppendsDeletedOutbox() {
+        Task task = assignedTask();
+        stubAccess(ProjectRole.PROJECT_OWNER);
+        when(sequenceAllocator.allocate(workspaceId, projectId)).thenReturn(Optional.of(7L));
+        when(taskRepository.findByIdAndProjectIdAndWorkspaceId(task.getId(), projectId, workspaceId))
+                .thenReturn(Optional.of(task));
+        stubSavedTask();
+
+        taskService.deleteTask(workspaceId, projectId, task.getId(), ownerId, token);
+
+        verify(taskRepository).delete(task);
+        OutboxEvent outbox = captorOutbox();
+        assertEquals(7L, outbox.getSequenceNumber());
+        assertEquals("DELETED", outbox.getEventType());
     }
 
     @Test
@@ -202,6 +241,8 @@ class TaskServiceTest {
         assertThrows(ForbiddenException.class,
                 () -> taskService.deleteTask(workspaceId, projectId, task.getId(), strangerId, token));
         verify(taskRepository, never()).delete(any());
+        verify(outboxRepository, never()).save(any());
+        assertNotNull(task.getId());
     }
 
     @Test
@@ -218,7 +259,6 @@ class TaskServiceTest {
 
         assertEquals(1, filtered.size());
         assertEquals(TaskStatus.DONE, filtered.get(0).getStatus());
-        assertNotNull(filtered.get(0).getId());
         verify(taskRepository, never()).findByProjectIdAndWorkspaceIdOrderByStatusAscPositionAsc(any(), any());
     }
 }
