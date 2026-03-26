@@ -54,7 +54,7 @@ public class AuthController {
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req,
             HttpServletRequest request) {
         String email = normalize(req.getEmail());
-        String key = rateLimitKey(request, email);
+        String key = rateLimitKey(request, email, "register");
         rateLimiter.ensureAllowed(key, REGISTER_MAX_FAILURES, REGISTER_WINDOW);
 
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
@@ -85,7 +85,7 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req,
             HttpServletRequest request) {
         String email = normalize(req.getEmail());
-        String key = rateLimitKey(request, email);
+        String key = rateLimitKey(request, email, "login");
         rateLimiter.ensureAllowed(key, LOGIN_MAX_FAILURES, LOGIN_WINDOW);
 
         User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
@@ -117,7 +117,7 @@ public class AuthController {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    private String rateLimitKey(HttpServletRequest request, String email) {
+    private String rateLimitKey(HttpServletRequest request, String email, String operation) {
         String remoteAddr = request.getRemoteAddr();
         String ip = remoteAddr;
         if (trustedProxies.contains(remoteAddr)) {
@@ -126,6 +126,6 @@ public class AuthController {
                 ip = forwarded.split(",")[0].trim();
             }
         }
-        return ip + ":" + email;
+        return operation + ":" + ip + ":" + email;
     }
 }
