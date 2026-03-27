@@ -24,6 +24,8 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
 
     Optional<OutboxEvent> findFirstByProjectIdOrderBySequenceNumberAsc(UUID projectId);
 
+    List<OutboxEvent> findByProjectIdOrderBySequenceNumberAsc(UUID projectId);
+
     @Modifying
     @Query("delete from OutboxEvent o where o.publishedAt is not null and o.publishedAt < :cutoff")
     void deletePublishedBefore(Instant cutoff);
