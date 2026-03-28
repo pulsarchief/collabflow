@@ -41,9 +41,11 @@ Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that exp
 
 `./mvnw test` runs the unit tests. They do not need PostgreSQL or Redis.
 
+`./mvnw verify` additionally runs the Testcontainers integration tests (`*IT` classes in `user-service` and `task-service`) against real PostgreSQL 16 and Redis 7 containers, with Flyway migrations applied automatically. Docker must be running; without it the integration tests are skipped (`disabledWithoutDocker`), so check the Failsafe reports under `target/failsafe-reports` to confirm they actually executed. The first `verify` run pulls the container images and can take several minutes.
+
 ## API
 
-Every endpoint except `POST /auth/register` and `POST /auth/login` requires `Authorization: Bearer <token>` (tokens carry `sub`, `email`, and `platformRole` claims). Access is tenant-scoped under `/workspaces/{workspaceId}/...`: foreign-tenant projects/tasks answer 404, suspended workspaces answer 403 to members, and effective project roles resolve from explicit `project_members` rows first, then workspace visibility. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour).
+Every endpoint except `POST /auth/register` and `POST /auth/login` requires `Authorization: Bearer <token>` (tokens carry `sub`, `email`, and `platformRole` claims). Access is tenant-scoped under `/workspaces/{workspaceId}/...`: foreign-tenant projects/tasks answer 404, suspended workspaces answer 403 to members, and effective project roles resolve from explicit `project_members` rows first, then workspace visibility. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour) via a distributed Redis Lua sliding-window limiter that fails closed (429 with `Retry-After: 60`) when Redis is unavailable.
 
 Task responses are flat DTOs containing `projectId` and `workspaceId`; there is no nested `project` object.
 
@@ -86,6 +88,12 @@ Task events are written transactionally to the `outbox_events` table in the same
 
 A browser tester is served by the notification service at `http://localhost:8083/websocket-tester.html`. It still needs an origin listed in `WS_ALLOWED_ORIGINS` (the default does), so paste a JWT and a project ID, connect, then trigger a task change. Opening a saved copy from disk is rejected by the origin check.
 
+## What changed after 2.0.0 (unreleased)
+
+- Transactional outbox: task changes and their events are persisted in the same transaction with monotonic per-project sequence numbers, published by a `SKIP LOCKED` poller, and replayable (with 410 handling) after downtime; see WebSocket updates above.
+- Auth rate limiting is now distributed: an atomic Redis Lua sliding-window limiter (sorted sets, per-operation keys, fail-closed on Redis outage) replaces the in-memory limiter.
+- Testcontainers integration suites in `user-service` and `task-service` cover rate limiting, invites, the operator plane/audit log, cross-tenant isolation, concurrent optimistic-locking behaviour, and outbox publishing/replay against real PostgreSQL and Redis.
+
 ## What changed in 2.0.0
 
 - Containerised deployment and Flyway-owned schemas: every service has a multi-stage Dockerfile, `docker compose up --build` starts the full stack, schemas are applied by versioned migrations (`V1` baselines, `V2` tenancy) with Hibernate in `validate` mode, and packaged jars are produced by binding `spring-boot:repackage`.
@@ -95,32 +103,12 @@ A browser tester is served by the notification service at `http://localhost:8083
 - STOMP subscriptions to project/workspace topics are ACL-gated with forced disconnect on member removal or workspace suspension.
 - First platform operator must be bootstrapped out-of-band (there is no seed endpoint): register a user, then `UPDATE users SET platform_role = 'PLATFORM_ADMIN' WHERE email = '...';` against `users_db`, and log in again to receive the claim.
 
-## What changed in 1.2.0
-
-- Request DTOs are validated with Bean Validation, and invalid UUIDs produce clean 400 responses instead of stack traces.
-- Errors from the user and task services use one JSON shape with mapped 400/404/409/429 statuses.
-- Registration and login normalize emails, handle duplicate-email races, and are rate limited.
-- Task updates use optimistic locking and run inside transactions; conflicting updates return 409.
-- WebSocket events are published to Redis only after the database transaction commits.
-- Task lists are cached as JSON DTOs instead of JPA entities, with `open-in-view` disabled.
-
-Version 1.1.0 introduced the security hardening: required JWT secret, task-service ownership checks, authenticated WebSocket frames, and localhost-only actuator ports.
-
-## What changed in 1.3.0
-
-- Unit tests in all modules (`./mvnw test`).
-- JWT verification is shared through common's `JwtVerifier`; the gateway now also rejects tokens without a UUID subject.
-- User-service and task-service share one exception handler from `common-webmvc`. The gateway and task service return the same JSON error shape on 401.
-- Service addresses are environment-configured, with a `docker` profile for Compose hostnames. The gateway replaces inbound `X-Forwarded-For` with the peer IP instead of appending to it.
-- WebSocket events include an id, timestamp and task snapshot.
-- Blank task titles are rejected on update, login takes the same time for unknown emails, cache deserialization is limited to known types, and the auth rate limiter evicts old keys instead of clearing all of them.
-
 ## Known limitations
 
 - Locked accounts are rejected at login and re-checked per request in user-service, but already-issued tokens remain valid in task-service/notification-service until expiry (the gateway is stateless by design); suspension/removal propagate asynchronously via Redis pub/sub, so there is a brief eventual-consistency window.
 - Pre-workspace projects (`workspace_id IS NULL`) are intentionally inaccessible (404) until an operator backfills their workspace.
 - Access tokens live for 24 hours with no refresh, revocation, or logout.
-- Tests are unit tests only. There are no tests against PostgreSQL or Redis, and no end-to-end tests yet.
+- Integration tests cover user-service and task-service against real PostgreSQL/Redis, but there are no gateway/notification integration tests or end-to-end tests yet.
 - Live WebSocket delivery is at-least-once pub/sub (clients must dedupe by `sequenceNumber`); events missed while the notification service is down are recoverable through the replay endpoint within the 7-day retention window, after which the endpoint returns 410 and a full board reload is required.
 
 ## License

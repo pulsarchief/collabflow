@@ -97,7 +97,7 @@ class AuthControllerTest {
                 .thenReturn(Optional.of(new User()));
 
         assertThrows(ConflictException.class, () -> controller.register(req, request));
-        verify(rateLimiter).recordFailure("9.9.9.9:alice@example.com");
+        verify(rateLimiter).recordFailure("register:9.9.9.9:alice@example.com");
     }
 
     @Test
@@ -113,7 +113,7 @@ class AuthControllerTest {
                 .thenReturn(Optional.of(new User()));
 
         assertThrows(ConflictException.class, () -> controller.register(req, request));
-        verify(rateLimiter).recordFailure("10.0.0.5:alice@example.com");
+        verify(rateLimiter).recordFailure("register:10.0.0.5:alice@example.com");
     }
 
     @Test

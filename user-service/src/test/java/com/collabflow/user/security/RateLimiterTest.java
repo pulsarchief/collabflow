@@ -1,66 +1,97 @@
 package com.collabflow.user.security;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
-
-import java.util.Map;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import com.collabflow.common.exception.TooManyRequestsException;
 
 class RateLimiterTest {
 
-    private final RateLimiter rateLimiter = new RateLimiter();
+    private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+    private final RateLimiter rateLimiter = new RateLimiter(redisTemplate);
 
-    @Test
-    void allowsAttemptsBelowLimit() {
-        rateLimiter.recordFailure("1.2.3.4:a@example.com");
-        rateLimiter.recordFailure("1.2.3.4:a@example.com");
-
-        assertDoesNotThrow(() -> rateLimiter.ensureAllowed(
-                "1.2.3.4:a@example.com", 5, Duration.ofMinutes(15)));
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private void stubCheckReturns(List<?> result) {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenReturn(result);
     }
 
     @Test
-    void blocksAttemptsAtLimitAndReportsRetryAfter() {
-        for (int i = 0; i < 3; i++) {
-            rateLimiter.recordFailure("key");
-        }
+    void allowsWhenScriptReportsAllowed() {
+        stubCheckReturns(List.of(1L, 0L));
+
+        assertDoesNotThrow(() -> rateLimiter.ensureAllowed("login:1.2.3.4:a@example.com", 5,
+                Duration.ofMinutes(15)));
+    }
+
+    @Test
+    void blockedUsesRetryAfterFromScript() {
+        stubCheckReturns(List.of(0L, 42L));
 
         TooManyRequestsException ex = assertThrows(TooManyRequestsException.class,
-                () -> rateLimiter.ensureAllowed("key", 3, Duration.ofHours(1)));
-        assertTrue(ex.getRetryAfterSeconds() > 0);
+                () -> rateLimiter.ensureAllowed("login:1.2.3.4:a@example.com", 5, Duration.ofMinutes(15)));
+        assertEquals(42L, ex.getRetryAfterSeconds());
     }
 
     @Test
-    void failuresAgeOutOfTheWindow() throws InterruptedException {
-        rateLimiter.recordFailure("key");
-        Thread.sleep(60);
+    void ensureAllowedFailsClosedWhenRedisThrows() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenThrow(new RedisConnectionFailureException("down"));
 
-        assertDoesNotThrow(() -> rateLimiter.ensureAllowed("key", 1, Duration.ofMillis(30)));
+        TooManyRequestsException ex = assertThrows(TooManyRequestsException.class,
+                () -> rateLimiter.ensureAllowed("login:1.2.3.4:a@example.com", 5, Duration.ofMinutes(15)));
+        assertEquals(60L, ex.getRetryAfterSeconds());
     }
 
     @Test
-    void trackedKeysStayBoundedUnderFlood() {
-        for (int i = 0; i < 10_500; i++) {
-            rateLimiter.recordFailure("key-" + i);
-        }
+    void recordFailureFailsClosedWhenRedisThrows() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenThrow(new RedisConnectionFailureException("down"));
 
-        rateLimiter.ensureAllowed("new-key", 5, Duration.ofMinutes(15));
-
-        Map<?, ?> failures = (Map<?, ?>) ReflectionTestUtils.getField(rateLimiter, "failures");
-        assertTrue(failures.size() <= 10_000);
+        TooManyRequestsException ex = assertThrows(TooManyRequestsException.class,
+                () -> rateLimiter.recordFailure("login:1.2.3.4:a@example.com"));
+        assertEquals(60L, ex.getRetryAfterSeconds());
     }
 
     @Test
-    void keysAreIndependent() {
-        rateLimiter.recordFailure("key-a");
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void recordFailureUsesPrefixedKeyAndWindowInferredFromOperation() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenReturn(1L);
 
-        assertDoesNotThrow(() -> rateLimiter.ensureAllowed("key-b", 1, Duration.ofMinutes(5)));
+        rateLimiter.recordFailure("register:1.2.3.4:a@example.com");
+
+        ArgumentCaptor<List<String>> keys = ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate).execute(any(RedisScript.class), keys.capture(), any(), any(),
+                eq("3600000"), any());
+        assertEquals(List.of("ratelimit:register:1.2.3.4:a@example.com"), keys.getValue());
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void recordFailureUsesLoginWindowForLoginKeys() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+                .thenReturn(1L);
+
+        rateLimiter.recordFailure("login:1.2.3.4:a@example.com");
+
+        verify(redisTemplate).execute(any(RedisScript.class), anyList(), any(), any(),
+                eq("900000"), any());
     }
 }
