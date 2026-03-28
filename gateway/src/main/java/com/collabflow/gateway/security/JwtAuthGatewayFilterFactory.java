@@ -1,20 +1,41 @@
-// gateway/src/main/java/com/collabflow/gateway/security/JwtAuthFilter.java
 package com.collabflow.gateway.security;
 
+import java.time.Instant;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
 
-import io.jsonwebtoken.Jwts;
+import com.collabflow.common.dto.ErrorResponse;
+import com.collabflow.common.enums.PlatformRole;
+import com.collabflow.common.security.AuthenticatedUser;
+import com.collabflow.common.security.JwtVerifier;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import jakarta.annotation.PostConstruct;
+import reactor.core.publisher.Mono;
 
 @Component
 public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<JwtAuthGatewayFilterFactory.Config> {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthGatewayFilterFactory.class);
+    private static final String BEARER_PREFIX = "Bearer ";
+
     @Value("${jwt.secret}")
     private String secret;
+
+    private JwtVerifier verifier;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public JwtAuthGatewayFilterFactory() {
         super(Config.class);
@@ -23,50 +44,87 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     public static class Config {
     }
 
+    @PostConstruct
+    void init() {
+        this.verifier = JwtVerifier.create(secret);
+    }
+
     @Override
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> {
-
             String path = exchange.getRequest().getPath().value();
+            HttpMethod method = exchange.getRequest().getMethod();
 
-            // Allow unauthenticated access to user registration/login
-            if (path.startsWith("/auth/")) {
+            if (isPublicAuthEndpoint(method, path)) {
                 return chain.filter(exchange);
             }
 
-            // Check Authorization header
-            String authHeader = exchange.getRequest()
-                    .getHeaders()
-                    .getFirst(HttpHeaders.AUTHORIZATION);
-
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                return exchange.getResponse().setComplete();
+            String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+            if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
+                return writeError(exchange, HttpStatus.UNAUTHORIZED, "401 UNAUTHORIZED", "Invalid or expired token");
             }
 
-            String token = authHeader.substring(7);
-
+            String token = authHeader.substring(BEARER_PREFIX.length());
+            AuthenticatedUser user;
             try {
-                // Validate token (jjwt 0.12.5 API)
-                io.jsonwebtoken.Claims claims = Jwts.parser()
-                        .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes()))
-                        .build()
-                        .parseSignedClaims(token)
-                        .getPayload();
-
-                String userId = claims.getSubject();
-
-                org.springframework.http.server.reactive.ServerHttpRequest request = exchange.getRequest()
-                        .mutate()
-                        .header("X-User-Id", userId)
-                        .build();
-
-                return chain.filter(exchange.mutate().request(request).build());
-
+                user = verifier.verify(token);
             } catch (Exception e) {
-                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                return exchange.getResponse().setComplete();
+                log.warn("Rejected request with an invalid JWT on {}", path, e);
+                return writeError(exchange, HttpStatus.UNAUTHORIZED, "401 UNAUTHORIZED", "Invalid or expired token");
             }
+
+            PlatformRole role = user.platformRole() == null ? PlatformRole.USER : user.platformRole();
+            if (isForbidden(method, path, role)) {
+                return writeError(exchange, HttpStatus.FORBIDDEN, "403 FORBIDDEN", "Forbidden");
+            }
+
+            var mutatedRequest = exchange.getRequest().mutate()
+                    .headers(headers -> {
+                        headers.remove("X-User-Id");
+                        headers.remove("X-Platform-Role");
+                    })
+                    .build();
+            ServerWebExchange mutatedExchange = exchange.mutate().request(mutatedRequest).build();
+            return chain.filter(mutatedExchange);
         };
+    }
+
+    private boolean isPublicAuthEndpoint(HttpMethod method, String path) {
+        return method == HttpMethod.POST && (path.equals("/auth/register") || path.equals("/auth/login"));
+    }
+
+    private boolean isForbidden(HttpMethod method, String path, PlatformRole role) {
+        boolean readOnly = method == HttpMethod.GET || method == HttpMethod.HEAD;
+        if (path.equals("/admin") || path.startsWith("/admin/")) {
+            if (role == PlatformRole.USER) {
+                return true;
+            }
+            return role == PlatformRole.PLATFORM_SUPPORT && !readOnly;
+        }
+        if (path.equals("/workspaces") || path.startsWith("/workspaces/")
+                || path.equals("/invites") || path.startsWith("/invites/")) {
+            return role == PlatformRole.PLATFORM_SUPPORT && !readOnly;
+        }
+        return false;
+    }
+
+    private Mono<Void> writeError(ServerWebExchange exchange, HttpStatus status, String error, String message) {
+        exchange.getResponse().setStatusCode(status);
+        exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+
+        ErrorResponse body = ErrorResponse.builder()
+                .timestamp(Instant.now().toString())
+                .status(status.value())
+                .error(error)
+                .message(message)
+                .path(exchange.getRequest().getPath().value())
+                .build();
+        try {
+            byte[] bytes = objectMapper.writeValueAsBytes(body);
+            return exchange.getResponse().writeWith(
+                    Mono.just(exchange.getResponse().bufferFactory().wrap(bytes)));
+        } catch (JsonProcessingException e) {
+            return exchange.getResponse().setComplete();
+        }
     }
 }

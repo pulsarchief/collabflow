@@ -1,4 +1,3 @@
-// notification-service/src/main/java/com/collabflow/notification/NotificationServiceApplication.java
 package com.collabflow.notification;
 
 import org.springframework.boot.SpringApplication;

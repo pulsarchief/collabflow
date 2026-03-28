@@ -1,0 +1,14 @@
+server:
+  address: 0.0.0.0
+
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres-tasks:5432/tasks_db
+  data:
+    redis:
+      host: redis
+      port: 6379
+
+app:
+  user-service:
+    url: http://user-service:8081

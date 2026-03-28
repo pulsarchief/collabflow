@@ -1,4 +1,3 @@
-// gateway/src/main/java/com/collabflow/gateway/security/SecurityConfig.java
 package com.collabflow.gateway.security;
 
 import org.springframework.context.annotation.Bean;
@@ -11,13 +10,12 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    // Routes are authenticated by JwtAuthGatewayFilterFactory; actuator runs on a separate management port.
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http) {
-        http
+        return http
                 .csrf(csrf -> csrf.disable())
-                .authorizeExchange(ex -> ex
-                        .anyExchange().permitAll() // allow all for now; gateway's JwtAuthFilter handles auth
-                );
-        return http.build();
+                .authorizeExchange(exchange -> exchange.anyExchange().permitAll())
+                .build();
     }
 }

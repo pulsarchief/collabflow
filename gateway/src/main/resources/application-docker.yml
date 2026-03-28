@@ -1,0 +1,26 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: task-service-tenant
+              order: -20
+              uri: http://task-service:8082
+              predicates:
+                - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
+              filters:
+                - JwtAuth
+
+            - id: user-service
+              order: -10
+              uri: http://user-service:8081
+              predicates:
+                - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
+              filters:
+                - JwtAuth
+
+            - id: notification-service
+              uri: ws://notification-service:8083
+              predicates:
+                - Path=/ws/**

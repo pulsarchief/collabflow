@@ -1,39 +1,58 @@
 server:
-  port: 8080
+    port: 8080
 
 spring:
-  config:
-    import: optional:file:.env[.properties],optional:file:../.env[.properties]
-  application:
-    name: gateway
+    config:
+        import: optional:file:.env[.properties],optional:file:../.env[.properties]
+    application:
+        name: gateway
+    cloud:
+        gateway:
+            server:
+                webflux:
+                    forwarded:
+                        enabled: false
+                    x-forwarded:
+                        for-append: false
+                        host-append: false
+                        port-append: false
+                        proto-append: false
+                        prefix-append: false
+                    httpclient:
+                        connect-timeout: 5000
+                        response-timeout: 30s
+                    routes:
+                        - id: task-service-tenant
+                          order: -20
+                          uri: ${TASK_SERVICE_URL:http://localhost:8082}
+                          predicates:
+                              - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
+                          filters:
+                              - JwtAuth
 
-  cloud:
-    compatibility-verifier:
-      enabled: false
-    gateway:
-      routes:
-        - id: user-service
-          uri: http://localhost:8081
-          predicates:
-            - Path=/auth/**, /users/**
-          filters:
-            - StripPrefix=0
-            - JwtAuth
+                        - id: user-service
+                          order: -10
+                          uri: ${USER_SERVICE_URL:http://localhost:8081}
+                          predicates:
+                              - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
+                          filters:
+                              - JwtAuth
 
-        - id: task-service
-          uri: http://localhost:8082
-          predicates:
-            - Path=/tasks/**, /projects/**
-          filters:
-            - StripPrefix=0
-            - JwtAuth
+                        # Browsers cannot set WebSocket handshake headers, so this route is public;
+                        # STOMP CONNECT/SUBSCRIBE frames are authenticated in notification-service.
+                        - id: notification-service
+                          uri: ${NOTIFICATION_SERVICE_URL:ws://localhost:8083}
+                          predicates:
+                              - Path=/ws/**
 
-        - id: notification-service
-          uri: ws://localhost:8083
-          predicates:
-            - Path=/ws/**
-          filters:
-            - StripPrefix=0
+management:
+    endpoints:
+        web:
+            exposure:
+                include: health,info
+    server:
+        port: 9090
+        address: 127.0.0.1
 
 jwt:
-  secret: ${JWT_SECRET:THIS_IS_A_VERY_SECURE_256_BIT_SECRET_KEY_FOR_JWT}
+    secret: ${JWT_SECRET}

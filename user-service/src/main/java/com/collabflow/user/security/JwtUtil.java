@@ -1,39 +1,33 @@
 package com.collabflow.user.security;
 
-import java.util.Date;
-import java.util.Map;
-import java.nio.charset.StandardCharsets;
-
-import javax.crypto.SecretKey;
+import java.time.Duration;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import lombok.RequiredArgsConstructor;
+import com.collabflow.common.enums.PlatformRole;
+import com.collabflow.common.security.JwtVerifier;
+
+import jakarta.annotation.PostConstruct;
 
 @Component
-@RequiredArgsConstructor
 public class JwtUtil {
+
+    private static final Duration TOKEN_TTL = Duration.ofHours(24);
 
     @Value("${jwt.secret}")
     private String secret;
 
-    private SecretKey getKey() {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    private JwtVerifier verifier;
+
+    public String generateToken(String userId, String email, PlatformRole platformRole) {
+        return verifier.issue(UUID.fromString(userId), email, TOKEN_TTL,
+                platformRole == null ? PlatformRole.USER : platformRole);
     }
 
-    public String generateToken(String userId, String email) {
-        long now = System.currentTimeMillis();
-        long expiryMs = 1000L * 60 * 60 * 24; // 24 hours
-
-        return Jwts.builder()
-                .subject(userId)
-                .claims(Map.of("email", email))
-                .issuedAt(new Date(now))
-                .expiration(new Date(now + expiryMs))
-                .signWith(getKey())
-                .compact();
+    @PostConstruct
+    void init() {
+        this.verifier = JwtVerifier.create(secret);
     }
 }

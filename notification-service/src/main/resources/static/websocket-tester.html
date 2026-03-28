@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Collabflow WebSocket Tester</title>
-    <!-- Use the modern @stomp/stompjs library -->
     <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 20px; background: #f4f4f9; color: #333; }
@@ -25,7 +24,12 @@
 <div class="container">
     <h2>Collabflow WS Tester</h2>
     <p>Status: <span id="status" class="status-disconnected">Disconnected</span></p>
-    
+
+    <div>
+        <label>JWT Token:</label>
+        <input type="text" id="token" placeholder="Paste the token returned by /auth/login">
+    </div>
+
     <div>
         <label>Project ID:</label>
         <input type="text" id="projectId" placeholder="Enter Project UUID to subscribe">
@@ -54,11 +58,18 @@
             return;
         }
 
+        const token = document.getElementById('token').value.trim();
+        if (!token) {
+            alert('Please enter your JWT token first!');
+            return;
+        }
+
         const wsUrl = 'ws://localhost:8080/ws';
         logMessage(`Connecting to ${wsUrl}...`);
 
         stompClient = new window.StompJs.Client({
             brokerURL: wsUrl,
+            connectHeaders: { Authorization: 'Bearer ' + token },
             reconnectDelay: 5000,
             heartbeatIncoming: 4000,
             heartbeatOutgoing: 4000,
@@ -69,12 +80,12 @@
             document.getElementById('status').className = 'status-connected';
             document.getElementById('connectBtn').disabled = true;
             document.getElementById('disconnectBtn').disabled = false;
-            
+
             const topic = `/topic/project.${projectId}`;
             logMessage(`Connected! Subscribing to ${topic}...`);
-            
+
             stompClient.subscribe(topic, function (message) {
-                logMessage(`🔔 <b>UPDATE RECEIVED:</b> <br> ${message.body}`);
+                logMessage(`<b>UPDATE RECEIVED:</b> <br> ${message.body}`);
             });
         };
 
