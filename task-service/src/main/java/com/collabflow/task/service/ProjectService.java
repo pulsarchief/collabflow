@@ -190,6 +190,7 @@ public class ProjectService {
                 .ownerId(project.getOwnerId())
                 .createdAt(project.getCreatedAt())
                 .effectiveRole(effectiveRole)
+                .eventSequence(project.getEventSequence())
                 .build();
     }
 }
