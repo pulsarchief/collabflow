@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Header from './components/Header';
 import RequireAuth from './components/RequireAuth';
+import BoardPage from './pages/BoardPage';
 import InvitePage from './pages/InvitePage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -39,6 +40,14 @@ export default function App() {
               element={
                 <RequireAuth>
                   <WorkspaceDetailPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/workspaces/:wsId/projects/:pid"
+              element={
+                <RequireAuth>
+                  <BoardPage />
                 </RequireAuth>
               }
             />
