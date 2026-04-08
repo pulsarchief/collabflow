@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Header from './components/Header';
 import RequireAuth from './components/RequireAuth';
+import AdminPage from './pages/AdminPage';
 import BoardPage from './pages/BoardPage';
 import InvitePage from './pages/InvitePage';
 import LoginPage from './pages/LoginPage';
@@ -48,6 +49,14 @@ export default function App() {
               element={
                 <RequireAuth>
                   <BoardPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <RequireAuth>
+                  <AdminPage />
                 </RequireAuth>
               }
             />
