@@ -21,6 +21,13 @@ spring:
                 - JwtAuth
 
             - id: notification-service
+              order: 0
               uri: ws://notification-service:8083
               predicates:
                 - Path=/ws/**
+
+            - id: frontend
+              order: 100
+              uri: ${FRONTEND_URL:http://frontend:80}
+              predicates:
+                - Path=/**

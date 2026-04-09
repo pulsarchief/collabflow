@@ -81,11 +81,23 @@ services:
         environment:
             SPRING_PROFILES_ACTIVE: docker
             JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+            WS_ALLOWED_ORIGINS: http://localhost:8080
         depends_on:
             redis:
                 condition: service_healthy
             task-service:
                 condition: service_started
+
+    frontend:
+        build:
+            context: .
+            dockerfile: frontend/Dockerfile
+        healthcheck:
+            test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 10s
 
     gateway:
         build:
@@ -94,6 +106,7 @@ services:
         environment:
             SPRING_PROFILES_ACTIVE: docker
             JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+            FRONTEND_URL: http://frontend:80
         ports:
             - "8080:8080"
         depends_on:
@@ -102,6 +115,8 @@ services:
             task-service:
                 condition: service_started
             notification-service:
+                condition: service_started
+            frontend:
                 condition: service_started
 
 volumes:
