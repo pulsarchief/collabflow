@@ -55,6 +55,7 @@ export class BoardSync {
   private buffer: TaskEvent[] = [];
   private catchingUp = false;
   private consecutive410 = 0;
+  private reconnectAttempts = 0;
   private summaryTimer: number | null = null;
   private probeTimer: number | null = null;
 
@@ -72,6 +73,7 @@ export class BoardSync {
     this.tasks = [...initialTasks];
     this.buffer = [];
     this.consecutive410 = 0;
+    this.reconnectAttempts = 0;
     this.callbacks.onStatus('connecting', this.lastSeq);
     this.openSocket(this.generation);
   }
@@ -88,6 +90,7 @@ export class BoardSync {
     this.socket.connect(this.token, `/topic/project.${this.projectId}`, {
       onConnect: () => {
         if (this.disposed || gen !== this.generation) return;
+        this.reconnectAttempts = 0;
         void this.catchUp(gen);
       },
       onMessage: (body) => this.onFrame(body, gen),
@@ -227,6 +230,15 @@ export class BoardSync {
   }
 
   private async probeThenReconnect(gen: number): Promise<void> {
+    if (this.reconnectAttempts > 0) {
+      const delayMs = Math.min(1000 * 2 ** (this.reconnectAttempts - 1), 15000);
+      await new Promise((resolve) => {
+        this.probeTimer = window.setTimeout(resolve, delayMs);
+      });
+      if (this.disposed || gen !== this.generation) return;
+    }
+    this.reconnectAttempts += 1;
+
     for (;;) {
       try {
         await getProject(this.workspaceId, this.projectId);

@@ -66,6 +66,10 @@ export default function RegisterPage() {
         <label className="mb-3 block text-sm text-slate-700">
           Name
           <input
+            id="register-name"
+            name="name"
+            type="text"
+            autoComplete="name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -75,7 +79,10 @@ export default function RegisterPage() {
         <label className="mb-3 block text-sm text-slate-700">
           Email
           <input
+            id="register-email"
+            name="email"
             type="email"
+            autoComplete="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -85,7 +92,10 @@ export default function RegisterPage() {
         <label className="mb-4 block text-sm text-slate-700">
           Password
           <input
+            id="register-password"
+            name="password"
             type="password"
+            autoComplete="new-password"
             required
             minLength={8}
             value={password}

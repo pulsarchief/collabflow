@@ -37,7 +37,7 @@ Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that exp
 
 1. Start the whole stack: `docker compose up --build`. The gateway is on port 8080; PostgreSQL is available on ports 5433 (`users_db`) and 5434 (`tasks_db`); Redis is on 6379.
 2. Or run locally without containers: `docker compose up -d postgres-users postgres-tasks redis`, build with `./mvnw clean install -DskipTests`, then start the services in order: user-service, task-service, notification-service, gateway.
-3. Frontend development: with the gateway running on port 8080, run `npm install && npm run dev` inside `frontend/`. Vite proxies `/auth`, `/users`, `/workspaces`, `/invites`, `/admin`, and `/ws` to the gateway, so the app at `http://localhost:5173` shares the gateway origin with no CORS changes. `npm run typecheck` runs `tsc --noEmit`.
+3. Frontend development: with the gateway running on port 8080, run `npm install && npm run dev` inside `frontend/`. Vite proxies `/auth`, `/users`, `/workspaces`, `/invites`, `/admin`, and `/ws` to the gateway, so the app at `http://localhost:5173` shares the gateway origin with no CORS changes (the `/ws` proxy also rewrites the `Origin` header to `http://localhost:8080`; only direct browser-to-notification-service connections bypassing Vite need `WS_ALLOWED_ORIGINS` to include `http://localhost:5173`). `npm run typecheck` runs `tsc --noEmit`.
 
 ## Tests
 
