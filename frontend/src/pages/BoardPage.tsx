@@ -22,6 +22,7 @@ import {
   updateTask,
 } from '../api/tasks';
 import { listMembers } from '../api/workspaces';
+import ProjectMembersModal from '../components/ProjectMembersModal';
 import TaskCard from '../components/TaskCard';
 import TaskModal from '../components/TaskModal';
 import type { AssigneeOption, TaskFormValues } from '../components/TaskModal';
@@ -101,8 +102,12 @@ export default function BoardPage() {
   const [lastSeq, setLastSeq] = useState(0);
   const [activeTask, setActiveTask] = useState<TaskResponse | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [assigneeOptions, setAssigneeOptions] = useState<AssigneeOption[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
+  // A real drag ends with a click event on the card; swallow that one
+  // click so ending a drag doesn't pop the edit modal open.
+  const suppressClickRef = useRef(false);
 
   const tasksRef = useRef<TaskResponse[]>([]);
   const commitTasks = useCallback((next: TaskResponse[]) => {
@@ -125,6 +130,23 @@ export default function BoardPage() {
       // Keep the current board; a later event/poll will resync.
     }
   }, [wsId, pid, commitTasks]);
+
+  const loadAssigneeOptions = useCallback(async () => {
+    const [memberResult, projectMemberResult] = await Promise.allSettled([
+      listMembers(wsId),
+      listProjectMembers(wsId, pid),
+    ]);
+    const byId = new Map<string, AssigneeOption>();
+    if (memberResult.status === 'fulfilled') {
+      for (const m of memberResult.value) byId.set(m.userId, { userId: m.userId, label: m.email });
+    }
+    if (projectMemberResult.status === 'fulfilled') {
+      for (const m of projectMemberResult.value) {
+        if (!byId.has(m.userId)) byId.set(m.userId, { userId: m.userId, label: m.userId.slice(0, 8) });
+      }
+    }
+    setAssigneeOptions([...byId.values()]);
+  }, [wsId, pid]);
 
   useEffect(() => {
     if (!token) return;
@@ -154,22 +176,7 @@ export default function BoardPage() {
         setBootError(null);
         setAccessLost(null);
         sync.start(proj.eventSequence, taskList);
-
-        const [memberResult, projectMemberResult] = await Promise.allSettled([
-          listMembers(wsId),
-          listProjectMembers(wsId, pid),
-        ]);
-        if (cancelled) return;
-        const byId = new Map<string, AssigneeOption>();
-        if (memberResult.status === 'fulfilled') {
-          for (const m of memberResult.value) byId.set(m.userId, { userId: m.userId, label: m.email });
-        }
-        if (projectMemberResult.status === 'fulfilled') {
-          for (const m of projectMemberResult.value) {
-            if (!byId.has(m.userId)) byId.set(m.userId, { userId: m.userId, label: m.userId.slice(0, 8) });
-          }
-        }
-        setAssigneeOptions([...byId.values()]);
+        void loadAssigneeOptions();
       } catch (e) {
         if (cancelled) return;
         if (e instanceof ApiError && e.status === 403) setAccessLost('suspended');
@@ -182,7 +189,7 @@ export default function BoardPage() {
       cancelled = true;
       sync.dispose();
     };
-  }, [wsId, pid, token, reloadKey, commitTasks, refreshSummary]);
+  }, [wsId, pid, token, reloadKey, commitTasks, refreshSummary, loadAssigneeOptions]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -204,6 +211,18 @@ export default function BoardPage() {
     return assigneeOptions.find((o) => o.userId === task.assignedTo)?.label ?? task.assignedTo.slice(0, 8);
   };
 
+  const armClickSuppression = () => {
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+  };
+
+  const openTask = (task: TaskResponse) => {
+    if (suppressClickRef.current) return;
+    setModal({ mode: 'edit', task });
+  };
+
   const upsertTask = (incoming: TaskResponse) => {
     const exists = tasksRef.current.some((t) => t.id === incoming.id);
     commitTasks(
@@ -215,6 +234,7 @@ export default function BoardPage() {
 
   const onDragEnd = async (event: DragEndEvent) => {
     setActiveTask(null);
+    armClickSuppression();
     if (readOnly || !event.over) return;
     const dragged = tasksRef.current.find((t) => t.id === String(event.active.id));
     if (!dragged) return;
@@ -230,6 +250,7 @@ export default function BoardPage() {
       insertIndex = column.length;
     } else {
       const overTaskId = overId.replace('task-', '');
+      if (overTaskId === dragged.id) return;
       const overTask = tasksRef.current.find((t) => t.id === overTaskId);
       if (!overTask) return;
       targetStatus = overTask.status;
@@ -372,6 +393,15 @@ export default function BoardPage() {
         >
           {liveBadge}
         </span>
+        {effectiveRole === 'PROJECT_OWNER' && accessLost === null && (
+          <button
+            type="button"
+            onClick={() => setMembersOpen(true)}
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Members
+          </button>
+        )}
         {canEdit && accessLost === null && (
           <button
             type="button"
@@ -417,7 +447,10 @@ export default function BoardPage() {
             setActiveTask(tasksRef.current.find((t) => t.id === String(e.active.id)) ?? null);
           }}
           onDragEnd={(e) => void onDragEnd(e)}
-          onDragCancel={() => setActiveTask(null)}
+          onDragCancel={() => {
+            setActiveTask(null);
+            armClickSuppression();
+          }}
         >
           <div className="grid gap-3 md:grid-cols-3">
             {TASK_STATUSES.map((status) => (
@@ -428,7 +461,7 @@ export default function BoardPage() {
                 tasks={sortColumn(tasks.filter((t) => t.status === status))}
                 readOnly={readOnly}
                 assigneeLabelFor={assigneeLabelFor}
-                onOpen={(task) => setModal({ mode: 'edit', task })}
+                onOpen={openTask}
               />
             ))}
           </div>
@@ -440,6 +473,16 @@ export default function BoardPage() {
             ) : null}
           </DragOverlay>
         </DndContext>
+      )}
+
+      {membersOpen && (
+        <ProjectMembersModal
+          workspaceId={wsId}
+          projectId={pid}
+          currentUserId={user?.userId ?? null}
+          onClose={() => setMembersOpen(false)}
+          onChanged={() => void loadAssigneeOptions()}
+        />
       )}
 
       {modal && (

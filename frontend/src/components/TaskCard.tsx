@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { TaskResponse } from '../api/types';
 
@@ -27,19 +28,24 @@ export default function TaskCard({ task, readOnly, assigneeLabel, onOpen }: Task
     data: { type: 'task', taskId: task.id },
   });
 
-  const style = drag.transform
-    ? { transform: `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)` }
-    : undefined;
+  // One stable callback for both hooks: an inline ref would be torn down
+  // and re-attached on every render, which can cancel an in-progress drag.
+  // No transform here either — the DragOverlay renders the moving copy.
+  const setRefs = useCallback(
+    (node: HTMLElement | null) => {
+      drag.setNodeRef(node);
+      drop.setNodeRef(node);
+    },
+    [drag.setNodeRef, drop.setNodeRef],
+  );
 
   return (
     <div
-      ref={(node) => {
-        drag.setNodeRef(node);
-        drop.setNodeRef(node);
-      }}
-      style={style}
+      ref={setRefs}
+      {...drag.attributes}
+      {...drag.listeners}
       onClick={() => onOpen(task)}
-      className={`rounded-md bg-white p-3 shadow-sm ring-1 ring-slate-200 ${
+      className={`touch-none rounded-md bg-white p-3 shadow-sm ring-1 ring-slate-200 ${
         readOnly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
       } ${drag.isDragging ? 'opacity-50' : ''}`}
     >

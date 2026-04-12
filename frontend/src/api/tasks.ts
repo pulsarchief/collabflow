@@ -4,6 +4,7 @@ import type {
   Project,
   ProjectCreateRequest,
   ProjectMember,
+  ProjectRole,
   ProjectSummary,
   TaskCreateRequest,
   TaskResponse,
@@ -28,6 +29,22 @@ export function createProject(workspaceId: string, req: ProjectCreateRequest): P
 
 export function listProjectMembers(workspaceId: string, projectId: string): Promise<ProjectMember[]> {
   return request(`${projectBase(workspaceId, projectId)}/members`);
+}
+
+export function putProjectMember(
+  workspaceId: string,
+  projectId: string,
+  userId: string,
+  role: ProjectRole,
+): Promise<ProjectMember> {
+  return request(`${projectBase(workspaceId, projectId)}/members/${userId}`, {
+    method: 'PUT',
+    body: { role },
+  });
+}
+
+export function removeProjectMember(workspaceId: string, projectId: string, userId: string): Promise<void> {
+  return request(`${projectBase(workspaceId, projectId)}/members/${userId}`, { method: 'DELETE' });
 }
 
 export function listTasks(workspaceId: string, projectId: string): Promise<TaskResponse[]> {
