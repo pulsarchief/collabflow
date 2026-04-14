@@ -2,7 +2,7 @@
 
 Collabflow is a multi-tenant task-management API built as a set of Spring Boot microservices. It covers workspaces with two-plane RBAC (PaaS platform roles plus workspace/project memberships), projects and assigned tasks, JWT authentication, Redis caching, and real-time task updates over STOMP WebSockets.
 
-Version: 2.0.0
+Version: 2.1.0
 
 ## Architecture
 
@@ -100,12 +100,13 @@ Task events are written transactionally to the `outbox_events` table in the same
 
 The React SPA (served by the gateway at `http://localhost:8080/`) subscribes to `/topic/project.{projectId}` and shows a `● Live · Seq #N` badge. On load it snapshots the board, buffers live frames, catches up via the replay endpoint, and recovers gaps the same way after a reconnect; a `410` triggers a full board reload. If you are removed from a workspace or it is suspended, the socket is closed server-side and the board shows a banner instead of reconnecting.
 
-## What changed after 2.0.0 (unreleased)
+## What changed in 2.1.0
 
 - Transactional outbox: task changes and their events are persisted in the same transaction with monotonic per-project sequence numbers, published by a `SKIP LOCKED` poller, and replayable (with 410 handling) after downtime; see WebSocket updates above.
 - Auth rate limiting is now distributed: an atomic Redis Lua sliding-window limiter (sorted sets, per-operation keys, fail-closed on Redis outage) replaces the in-memory limiter.
 - Testcontainers integration suites in `user-service` and `task-service` cover rate limiting, invites, the operator plane/audit log, cross-tenant isolation, concurrent optimistic-locking behaviour, and outbox publishing/replay against real PostgreSQL and Redis.
 - Lean React Kanban SPA (`frontend/`): auth, workspace picker/detail with single-use invite links, a 3-column drag-and-drop board wired to STOMP with `afterSeq` catch-up and 409 rollback, and a minimal operator console (status strip, workspace suspend/restore with audit reason, audit-log table). User search, account lock/unlock, platform-role changes, and full member-role editing remain API-only and are intentionally not in the UI.
+- Frontend polish from manual testing: repaired card drag-and-drop activation and click handling, added project-members management on the board (including private projects, with last-owner protections), dev-proxy SPA fallback and WebSocket origin handling, and locked Maven cache mounts for parallel Docker builds.
 
 ## What changed in 2.0.0
 
