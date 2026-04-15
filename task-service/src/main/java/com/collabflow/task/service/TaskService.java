@@ -95,7 +95,7 @@ public class TaskService {
             task.setPosition(taskRepository.findMaxPosition(projectId, workspaceId, TaskStatus.BACKLOG)
                     + KanbanPositionService.STEP);
         }
-        Task saved = taskRepository.save(task);
+        Task saved = taskRepository.saveAndFlush(task);
         appendOutbox(sequence, TaskEvents.TYPE_CREATED, saved, userId);
         cacheService.evictTaskCaches(workspaceId, projectId);
         return toResponse(saved);
@@ -146,7 +146,7 @@ public class TaskService {
             task.setStatus(newStatus);
         }
         task.setUpdatedAt(Instant.now());
-        Task saved = taskRepository.save(task);
+        Task saved = taskRepository.saveAndFlush(task);
         appendOutbox(sequence, TaskEvents.TYPE_UPDATED, saved, userId);
         cacheService.evictTaskCaches(workspaceId, projectId);
         return toResponse(saved);
@@ -215,6 +215,7 @@ public class TaskService {
                 .status(task.getStatus() == null ? null : task.getStatus().name())
                 .priority(task.getPriority() == null ? null : task.getPriority().name())
                 .position(task.getPosition())
+                .version(task.getVersion())
                 .updatedBy(userId.toString())
                 .build();
     }

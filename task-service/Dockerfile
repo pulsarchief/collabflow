@@ -8,10 +8,10 @@ COPY gateway/pom.xml gateway/pom.xml
 COPY user-service/pom.xml user-service/pom.xml
 COPY task-service/pom.xml task-service/pom.xml
 COPY notification-service/pom.xml notification-service/pom.xml
-RUN --mount=type=cache,target=/root/.m2 \
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     mvn -B -DskipTests -pl task-service -am dependency:go-offline
 COPY . .
-RUN --mount=type=cache,target=/root/.m2 \
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     mvn -B -DskipTests -pl task-service -am package
 
 FROM eclipse-temurin:21-jre-alpine

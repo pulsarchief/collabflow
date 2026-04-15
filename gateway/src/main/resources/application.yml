@@ -41,9 +41,18 @@ spring:
                         # Browsers cannot set WebSocket handshake headers, so this route is public;
                         # STOMP CONNECT/SUBSCRIBE frames are authenticated in notification-service.
                         - id: notification-service
+                          order: 0
                           uri: ${NOTIFICATION_SERVICE_URL:ws://localhost:8083}
                           predicates:
                               - Path=/ws/**
+
+                        # SPA catch-all must stay last and public: API routes above are
+                        # matched first, everything else falls through to the frontend.
+                        - id: frontend
+                          order: 100
+                          uri: ${FRONTEND_URL:http://localhost:5173}
+                          predicates:
+                              - Path=/**
 
 management:
     endpoints:
