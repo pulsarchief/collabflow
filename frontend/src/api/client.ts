@@ -1,6 +1,10 @@
 import type { ErrorResponse } from './types';
 
 const TOKEN_KEY = 'collabflow.token';
+// All HTTP API calls go under /api; the gateway strips the prefix before
+// forwarding, so backend routes stay exactly as they are. Page routes
+// (/workspaces/…, /admin) never collide with API routes this way.
+const API_PREFIX = '/api';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -47,7 +51,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(path, {
+  const response = await fetch(`${API_PREFIX}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
