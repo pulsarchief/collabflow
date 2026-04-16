@@ -53,4 +53,22 @@ class GatewayRoutesTest {
                     id + " must require JwtAuth");
         }
     }
+
+    @Test
+    void apiRoutesUseApiPrefixAndStripIt() {
+        List<RouteDefinition> routes = routeDefinitionLocator.getRouteDefinitions().collectList().block();
+
+        for (String id : List.of("task-service-tenant", "user-service")) {
+            RouteDefinition route = routes.stream()
+                    .filter(r -> r.getId().equals(id))
+                    .findFirst()
+                    .orElseThrow();
+            assertTrue(route.getPredicates().stream()
+                            .flatMap(p -> p.getArgs().values().stream())
+                            .anyMatch(v -> v.startsWith("/api/")),
+                    id + " must match /api/** paths so page routes stay unprefixed");
+            assertTrue(route.getFilters().stream().anyMatch(f -> f.getName().equals("StripPrefix")),
+                    id + " must strip the /api prefix before forwarding");
+        }
+    }
 }

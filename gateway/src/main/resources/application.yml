@@ -22,20 +22,25 @@ spring:
                         connect-timeout: 5000
                         response-timeout: 30s
                     routes:
+                        # APIs live under /api/** so page routes (/workspaces/** etc.)
+                        # never collide with them; StripPrefix hands backends their
+                        # original paths unchanged.
                         - id: task-service-tenant
                           order: -20
                           uri: ${TASK_SERVICE_URL:http://localhost:8082}
                           predicates:
-                              - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
+                              - Path=/api/workspaces/*/projects/**, /api/workspaces/*/tasks/**
                           filters:
+                              - StripPrefix=1
                               - JwtAuth
 
                         - id: user-service
                           order: -10
                           uri: ${USER_SERVICE_URL:http://localhost:8081}
                           predicates:
-                              - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
+                              - Path=/api/workspaces/**, /api/invites/**, /api/admin/**, /api/auth/**, /api/users/**
                           filters:
+                              - StripPrefix=1
                               - JwtAuth
 
                         # Browsers cannot set WebSocket handshake headers, so this route is public;

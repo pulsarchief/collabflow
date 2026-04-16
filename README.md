@@ -47,40 +47,40 @@ Services also have a `docker` profile (`SPRING_PROFILES_ACTIVE=docker`) that exp
 
 ## API
 
-Every endpoint except `POST /auth/register` and `POST /auth/login` requires `Authorization: Bearer <token>` (tokens carry `sub`, `email`, and `platformRole` claims). Access is tenant-scoped under `/workspaces/{workspaceId}/...`: foreign-tenant projects/tasks answer 404, suspended workspaces answer 403 to members, and effective project roles resolve from explicit `project_members` rows first, then workspace visibility. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour) via a distributed Redis Lua sliding-window limiter that fails closed (429 with `Retry-After: 60`) when Redis is unavailable.
+Every endpoint except `POST /auth/register` and `POST /auth/login` requires `Authorization: Bearer <token>` (tokens carry `sub`, `email`, and `platformRole` claims). External API calls are prefixed with `/api` (the gateway strips the prefix before forwarding, so backend routes stay unchanged); page routes like `/workspaces/{id}` are served by the frontend and never collide with the API. Access is tenant-scoped under `/workspaces/{workspaceId}/...`: foreign-tenant projects/tasks answer 404, suspended workspaces answer 403 to members, and effective project roles resolve from explicit `project_members` rows first, then workspace visibility. Auth endpoints are rate limited per IP and email (5 failed logins per 15 minutes, 3 failed registrations per hour) via a distributed Redis Lua sliding-window limiter that fails closed (429 with `Retry-After: 60`) when Redis is unavailable.
 
 Task responses are flat DTOs containing `projectId` and `workspaceId`; there is no nested `project` object.
 
 ```bash
-curl -X POST http://localhost:8080/auth/register \
+curl -X POST http://localhost:8080/api/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"alice@example.com","name":"Alice","password":"password123"}'
 
-curl -X POST http://localhost:8080/auth/login \
+curl -X POST http://localhost:8080/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"alice@example.com","password":"password123"}'
 
-curl -X POST http://localhost:8080/workspaces \
+curl -X POST http://localhost:8080/api/workspaces \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"name":"Acme"}'
 
-curl -X POST http://localhost:8080/workspaces/<WORKSPACE_ID>/projects \
+curl -X POST http://localhost:8080/api/workspaces/<WORKSPACE_ID>/projects \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"name":"Example","description":"Example project","visibility":"WORKSPACE"}'
 
-curl -X POST http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
+curl -X POST http://localhost:8080/api/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"title":"First task"}'
 
-curl -X PATCH http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks/<TASK_ID> \
+curl -X PATCH http://localhost:8080/api/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks/<TASK_ID> \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"status":"IN_PROGRESS","version":0}'
 
-curl -X GET http://localhost:8080/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
+curl -X GET http://localhost:8080/api/workspaces/<WORKSPACE_ID>/projects/<PROJECT_ID>/tasks \
   -H "Authorization: Bearer <token>"
 ```
 

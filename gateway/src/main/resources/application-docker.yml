@@ -8,16 +8,18 @@ spring:
               order: -20
               uri: http://task-service:8082
               predicates:
-                - Path=/workspaces/*/projects/**, /workspaces/*/tasks/**
+                - Path=/api/workspaces/*/projects/**, /api/workspaces/*/tasks/**
               filters:
+                - StripPrefix=1
                 - JwtAuth
 
             - id: user-service
               order: -10
               uri: http://user-service:8081
               predicates:
-                - Path=/workspaces/**, /invites/**, /admin/**, /auth/**, /users/**
+                - Path=/api/workspaces/**, /api/invites/**, /api/admin/**, /api/auth/**, /api/users/**
               filters:
+                - StripPrefix=1
                 - JwtAuth
 
             - id: notification-service
