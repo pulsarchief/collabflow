@@ -25,4 +25,5 @@ public class ProjectResponse {
     private UUID ownerId;
     private Instant createdAt;
     private ProjectRole effectiveRole;
+    private long eventSequence;
 }

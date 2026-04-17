@@ -25,5 +25,6 @@ public class TaskEvent {
     private String status;
     private String priority;
     private Long position;
+    private Long version;
     private String updatedBy;
 }

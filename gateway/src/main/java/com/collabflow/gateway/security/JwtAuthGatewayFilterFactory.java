@@ -53,9 +53,12 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> {
             String path = exchange.getRequest().getPath().value();
+            // StripPrefix may not have run yet when this filter executes, so
+            // evaluate the guards against the backend-facing path.
+            String effectivePath = normalizedPath(path);
             HttpMethod method = exchange.getRequest().getMethod();
 
-            if (isPublicAuthEndpoint(method, path)) {
+            if (isPublicAuthEndpoint(method, effectivePath)) {
                 return chain.filter(exchange);
             }
 
@@ -74,7 +77,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
             }
 
             PlatformRole role = user.platformRole() == null ? PlatformRole.USER : user.platformRole();
-            if (isForbidden(method, path, role)) {
+            if (isForbidden(method, effectivePath, role)) {
                 return writeError(exchange, HttpStatus.FORBIDDEN, "403 FORBIDDEN", "Forbidden");
             }
 
@@ -87,6 +90,13 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
             ServerWebExchange mutatedExchange = exchange.mutate().request(mutatedRequest).build();
             return chain.filter(mutatedExchange);
         };
+    }
+
+    private static String normalizedPath(String path) {
+        if (path.equals("/api")) {
+            return "/";
+        }
+        return path.startsWith("/api/") ? path.substring(4) : path;
     }
 
     private boolean isPublicAuthEndpoint(HttpMethod method, String path) {

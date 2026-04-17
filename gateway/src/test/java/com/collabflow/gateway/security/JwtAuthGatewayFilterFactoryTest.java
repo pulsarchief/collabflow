@@ -182,6 +182,38 @@ class JwtAuthGatewayFilterFactoryTest {
     }
 
     @Test
+    void apiPrefixedAuthPathsBypassTokenCheck() {
+        MockServerWebExchange exchange = exchangeFor(HttpMethod.POST, "/api/auth/login", null);
+
+        run(exchange);
+
+        assertNull(exchange.getResponse().getStatusCode());
+        assertEquals(true, chainReached.get());
+    }
+
+    @Test
+    void userIsForbiddenFromApiPrefixedAdminPaths() {
+        MockServerWebExchange exchange = exchangeFor("/api/admin/workspaces",
+                "Bearer " + tokenFor(UUID.randomUUID().toString(), PlatformRole.USER));
+
+        run(exchange);
+
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+        assertEquals(false, chainReached.get());
+    }
+
+    @Test
+    void supportCannotMutateApiPrefixedCustomerWorkspaces() {
+        String token = "Bearer " + tokenFor(UUID.randomUUID().toString(), PlatformRole.PLATFORM_SUPPORT);
+        MockServerWebExchange exchange = exchangeFor(HttpMethod.POST, "/api/workspaces", token);
+
+        run(exchange);
+
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+        assertEquals(false, chainReached.get());
+    }
+
+    @Test
     void spoofableIdentityHeadersAreStripped() {
         MockServerHttpRequest.BaseBuilder<?> builder = MockServerHttpRequest.get("/projects")
                 .header("Authorization", "Bearer " + tokenFor(UUID.randomUUID().toString()))

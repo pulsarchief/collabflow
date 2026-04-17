@@ -84,10 +84,12 @@ class TaskServiceTest {
     }
 
     private void stubSavedTask() {
-        when(taskRepository.save(any(Task.class))).thenAnswer(invocation -> {
+        when(taskRepository.saveAndFlush(any(Task.class))).thenAnswer(invocation -> {
             Task task = invocation.getArgument(0);
             if (task.getId() == null) {
                 task.setId(UUID.randomUUID());
+            } else {
+                task.setVersion(task.getVersion() + 1);
             }
             return task;
         });
@@ -135,7 +137,7 @@ class TaskServiceTest {
         assertEquals(1000L, response.getPosition());
         var order = inOrder(sequenceAllocator, taskRepository, outboxRepository);
         order.verify(sequenceAllocator).allocate(workspaceId, projectId);
-        order.verify(taskRepository).save(any(Task.class));
+        order.verify(taskRepository).saveAndFlush(any(Task.class));
         order.verify(outboxRepository).save(any(OutboxEvent.class));
         OutboxEvent outbox = captorOutbox();
         assertEquals(1L, outbox.getSequenceNumber());
@@ -154,7 +156,7 @@ class TaskServiceTest {
 
         assertThrows(ForbiddenException.class,
                 () -> taskService.createTask(workspaceId, projectId, strangerId, token, req));
-        verify(taskRepository, never()).save(any());
+        verify(taskRepository, never()).saveAndFlush(any());
         verify(outboxRepository, never()).save(any());
     }
 
@@ -179,6 +181,7 @@ class TaskServiceTest {
         OutboxEvent outbox = captorOutbox();
         assertEquals(2L, outbox.getSequenceNumber());
         assertEquals("UPDATED", outbox.getEventType());
+        assertTrue(outbox.getPayload().contains("\"version\":6"));
     }
 
     @Test
@@ -194,7 +197,7 @@ class TaskServiceTest {
 
         assertThrows(ConflictException.class,
                 () -> taskService.updateTask(workspaceId, projectId, task.getId(), ownerId, token, req));
-        verify(taskRepository, never()).save(any());
+        verify(taskRepository, never()).saveAndFlush(any());
         verify(outboxRepository, never()).save(any());
     }
 
@@ -210,7 +213,7 @@ class TaskServiceTest {
 
         assertThrows(ForbiddenException.class,
                 () -> taskService.updateTask(workspaceId, projectId, task.getId(), strangerId, token, req));
-        verify(taskRepository, never()).save(any());
+        verify(taskRepository, never()).saveAndFlush(any());
         verify(outboxRepository, never()).save(any());
     }
 

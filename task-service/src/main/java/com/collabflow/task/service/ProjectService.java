@@ -176,7 +176,7 @@ public class ProjectService {
                 .filter(m -> m.getRole() == ProjectRole.PROJECT_OWNER)
                 .count();
         if (owners <= 1) {
-            throw new BadRequestException("Cannot remove the last project owner");
+            throw new BadRequestException("Cannot remove or demote the last project owner");
         }
     }
 
@@ -190,6 +190,7 @@ public class ProjectService {
                 .ownerId(project.getOwnerId())
                 .createdAt(project.getCreatedAt())
                 .effectiveRole(effectiveRole)
+                .eventSequence(project.getEventSequence())
                 .build();
     }
 }
