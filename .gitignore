@@ -33,5 +33,7 @@ build/
 .vscode/
 
 .env
+deploy/*.local.ps1
 debug.log
 command.txt
+deploy/aca-deploy.ps1
